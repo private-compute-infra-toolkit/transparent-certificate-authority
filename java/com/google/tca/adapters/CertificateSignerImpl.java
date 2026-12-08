@@ -16,21 +16,23 @@
 
 package com.google.tca.adapters;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.tca.domain.CertificateModifier;
 import com.google.tca.domain.CertificateSigner;
-import com.google.tca.domain.TimeProvider;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
 import java.security.Security;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
 import org.bouncycastle.asn1.x509.Extension;
@@ -52,11 +54,20 @@ public class CertificateSignerImpl implements CertificateSigner {
     Security.addProvider(new BouncyCastleProvider());
   }
 
-  private final TimeProvider timeProvider;
+  // RFC 5280 limits serial numbers to 20 octets (160 bits); a positive integer reserves 1 sign bit.
+  private static final int SERIAL_NUMBER_ENTROPY_BITS = 159;
+  private static final int MAX_SERIAL_NUMBER_ATTEMPTS = 10;
+
+  private final SecureRandom secureRandom;
 
   @Inject
-  public CertificateSignerImpl(TimeProvider timeProvider) {
-    this.timeProvider = timeProvider;
+  public CertificateSignerImpl() {
+    this(new SecureRandom());
+  }
+
+  @VisibleForTesting
+  CertificateSignerImpl(SecureRandom secureRandom) {
+    this.secureRandom = Objects.requireNonNull(secureRandom);
   }
 
   @Override
@@ -72,7 +83,7 @@ public class CertificateSignerImpl implements CertificateSigner {
     try {
       PKCS10CertificationRequest csr = new PKCS10CertificationRequest(csrBytes);
 
-      BigInteger serial = BigInteger.valueOf(timeProvider.now().toEpochMilli());
+      BigInteger serial = generateSerialNumber();
 
       X509v3CertificateBuilder certBuilder =
           new JcaX509v3CertificateBuilder(
@@ -97,9 +108,19 @@ public class CertificateSignerImpl implements CertificateSigner {
       return new JcaX509CertificateConverter().getCertificate(certBuilder.build(signer));
     } catch (CertificateException e) {
       throw e;
-    } catch (OperatorCreationException | GeneralSecurityException e) {
+    } catch (OperatorCreationException | GeneralSecurityException | IllegalArgumentException e) {
       throw new CertificateException(e);
     }
+  }
+
+  private BigInteger generateSerialNumber() {
+    for (int attempt = 0; attempt < MAX_SERIAL_NUMBER_ATTEMPTS; attempt++) {
+      BigInteger serial = new BigInteger(SERIAL_NUMBER_ENTROPY_BITS, secureRandom);
+      if (serial.signum() > 0) {
+        return serial;
+      }
+    }
+    throw new IllegalStateException("Failed to generate a positive certificate serial number");
   }
 
   private AuthorityKeyIdentifier createAuthorityKeyIdentifier(X509Certificate issuerCert)

@@ -18,14 +18,12 @@ package com.google.tca.adapters;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
-import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
 import com.google.tca.adapters.certsigning.BasicConstraintsModifier;
 import com.google.tca.adapters.certsigning.KeyUsageModifier;
 import com.google.tca.adapters.certsigning.NameConstraintsModifier;
 import com.google.tca.adapters.certsigning.SubjectAlternativeNameModifier;
-import com.google.tca.domain.TimeProvider;
 import com.google.tca.domain.policy.BasicConstraints;
 import com.google.tca.domain.policy.BasicConstraintsType;
 import com.google.tca.domain.policy.NameConstraint;
@@ -39,15 +37,20 @@ import com.google.tca.domain.policy.X509Extensions;
 import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.SecureRandom;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.x500.X500Name;
@@ -68,13 +71,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
 
 @RunWith(JUnit4.class)
 public class CertificateSignerImplTest {
-
-  @Mock private TimeProvider mockTimeProvider;
 
   private CertificateSignerImpl certificateSigner;
   private KeyPair issuerKeyPair;
@@ -85,9 +84,7 @@ public class CertificateSignerImplTest {
 
   @Before
   public void setUp() throws Exception {
-    MockitoAnnotations.initMocks(this);
-    certificateSigner = new CertificateSignerImpl(mockTimeProvider);
-    when(mockTimeProvider.now()).thenReturn(testTime);
+    certificateSigner = new CertificateSignerImpl();
 
     KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
     keyGen.initialize(2048);
@@ -284,6 +281,168 @@ public class CertificateSignerImplTest {
                     List.of(),
                     new X500Principal("CN=TestCA")));
     assertThat(thrown).hasMessageThat().contains("Subject Key Identifier");
+  }
+
+  @Test
+  public void signCsr_whenRandomProducesAllOnes_masksTo159BitsWithin20Octets() throws Exception {
+    SecureRandom allOnesRandom =
+        new SecureRandom() {
+          @Override
+          public void nextBytes(byte[] bytes) {
+            Arrays.fill(bytes, (byte) 0xFF);
+          }
+        };
+    CertificateSignerImpl signerWithAllOnesRandom = new CertificateSignerImpl(allOnesRandom);
+    PKCS10CertificationRequest csr = generateTestCsr();
+
+    X509Certificate signedCert =
+        signerWithAllOnesRandom.signCsr(
+            csr.getEncoded(),
+            issuerCert,
+            issuerKeyPair.getPrivate(),
+            testTime,
+            testTime.plus(Duration.ofHours(1)),
+            List.of(),
+            new X500Principal("CN=TestWorkload"));
+
+    BigInteger serial = signedCert.getSerialNumber();
+    BigInteger maxPositive159Bit = BigInteger.ONE.shiftLeft(159).subtract(BigInteger.ONE);
+    assertThat(serial.signum()).isGreaterThan(0);
+    assertThat(serial.bitLength()).isEqualTo(159);
+    assertThat(serial.toByteArray().length).isEqualTo(20);
+    assertThat(serial).isEqualTo(maxPositive159Bit);
+  }
+
+  @Test
+  public void signCsr_backToBackWithIdenticalInputs_generatesUniqueSerialNumbers()
+      throws Exception {
+    PKCS10CertificationRequest csr = generateTestCsr();
+    byte[] csrBytes = csr.getEncoded();
+    int numCertificates = 10;
+    Set<BigInteger> serialNumbers = new HashSet<>();
+
+    for (int i = 0; i < numCertificates; i++) {
+      X509Certificate signedCert =
+          certificateSigner.signCsr(
+              csrBytes,
+              issuerCert,
+              issuerKeyPair.getPrivate(),
+              testTime,
+              testTime.plus(Duration.ofHours(1)),
+              List.of(),
+              new X500Principal("CN=TestWorkload"));
+      BigInteger serial = signedCert.getSerialNumber();
+      assertThat(serial.signum()).isGreaterThan(0);
+      assertThat(serial.bitLength()).isAtMost(159);
+      assertThat(serial.toByteArray().length).isAtMost(20);
+      serialNumbers.add(serial);
+    }
+
+    assertThat(serialNumbers).hasSize(numCertificates);
+  }
+
+  @Test
+  public void signCsr_whenRandomProducesZero_redrawsUntilPositive() throws Exception {
+    AtomicInteger drawCount = new AtomicInteger();
+    SecureRandom zeroThenOneRandom =
+        new SecureRandom() {
+          @Override
+          public void nextBytes(byte[] bytes) {
+            Arrays.fill(bytes, (byte) 0);
+            if (drawCount.incrementAndGet() > 1 && bytes.length > 0) {
+              bytes[bytes.length - 1] = 1;
+            }
+          }
+        };
+    CertificateSignerImpl signerWithDeterministicRandom =
+        new CertificateSignerImpl(zeroThenOneRandom);
+    PKCS10CertificationRequest csr = generateTestCsr();
+
+    X509Certificate signedCert =
+        signerWithDeterministicRandom.signCsr(
+            csr.getEncoded(),
+            issuerCert,
+            issuerKeyPair.getPrivate(),
+            testTime,
+            testTime.plus(Duration.ofHours(1)),
+            List.of(),
+            new X500Principal("CN=TestWorkload"));
+
+    assertThat(drawCount.get()).isEqualTo(2);
+    assertThat(signedCert.getSerialNumber()).isEqualTo(BigInteger.ONE);
+  }
+
+  @Test
+  public void signCsr_whenRandomAlwaysProducesZero_throwsIllegalStateException() throws Exception {
+    SecureRandom alwaysZeroRandom =
+        new SecureRandom() {
+          @Override
+          public void nextBytes(byte[] bytes) {
+            Arrays.fill(bytes, (byte) 0);
+          }
+        };
+    CertificateSignerImpl signerWithZeroRandom = new CertificateSignerImpl(alwaysZeroRandom);
+    PKCS10CertificationRequest csr = generateTestCsr();
+
+    IllegalStateException thrown =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                signerWithZeroRandom.signCsr(
+                    csr.getEncoded(),
+                    issuerCert,
+                    issuerKeyPair.getPrivate(),
+                    testTime,
+                    testTime.plus(Duration.ofHours(1)),
+                    List.of(),
+                    new X500Principal("CN=TestWorkload")));
+    assertThat(thrown).hasMessageThat().contains("positive certificate serial number");
+  }
+
+  @Test
+  public void signCsr_invalidModifier_throwsCertificateException() throws Exception {
+    PKCS10CertificationRequest csr = generateTestCsr();
+
+    Policy invalidPolicy =
+        Policy.builder()
+            .setPublisherId("test-publisher@example.com")
+            .setWorkloadId("test-app")
+            .setOperatorDomain("example.org")
+            .setOperatorRole("../admin")
+            .setReferenceValuesList(
+                List.of(new ReferenceValues(ReferenceValuesType.GCP, ByteString.EMPTY)))
+            .setCertificateAttributes(
+                new X509CertificateAttributes(
+                    Duration.ofHours(1),
+                    new X509Extensions(Optional.empty(), Optional.empty()),
+                    new X500NameAttributes(Map.of())))
+            .build();
+    SubjectAlternativeNameModifier invalidModifier =
+        new SubjectAlternativeNameModifier(invalidPolicy, TCA_DOMAIN);
+
+    CertificateException thrown =
+        assertThrows(
+            CertificateException.class,
+            () ->
+                certificateSigner.signCsr(
+                    csr.getEncoded(),
+                    issuerCert,
+                    issuerKeyPair.getPrivate(),
+                    testTime,
+                    testTime.plus(Duration.ofHours(1)),
+                    List.of(invalidModifier),
+                    new X500Principal("CN=TestCA")));
+    assertThat(thrown).hasCauseThat().isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private PKCS10CertificationRequest generateTestCsr() throws Exception {
+    KeyPair clientKeyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+    JcaPKCS10CertificationRequestBuilder p10Builder =
+        new JcaPKCS10CertificationRequestBuilder(
+            new X500Name("CN=TestCA"), clientKeyPair.getPublic());
+    ContentSigner clientSigner =
+        new JcaContentSignerBuilder("SHA256withRSA").build(clientKeyPair.getPrivate());
+    return p10Builder.build(clientSigner);
   }
 
   private SubjectAlternativeNameModifier getSubjectAlternativeNameModifier() {

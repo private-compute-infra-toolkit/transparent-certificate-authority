@@ -64,10 +64,9 @@ public class NameConstraintsModifier implements CertificateModifier {
       }
     }
 
-    final GeneralSubtree[] noExcludedSubtrees = {};
-
+    // excludedSubtrees must be null (not empty): RFC 5280 4.2.1.10 forbids empty GeneralSubtrees.
     NameConstraints nameConstraints =
-        new NameConstraints(permittedSubtrees.toArray(new GeneralSubtree[0]), noExcludedSubtrees);
+        new NameConstraints(permittedSubtrees.toArray(new GeneralSubtree[0]), null);
     try {
       builder.addExtension(Extension.nameConstraints, true, nameConstraints);
     } catch (Exception e) {

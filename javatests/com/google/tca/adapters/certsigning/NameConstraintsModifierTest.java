@@ -82,6 +82,7 @@ public class NameConstraintsModifierTest {
 
     NameConstraints nc = NameConstraints.getInstance(ext.getParsedValue());
     assertThat(nc.getPermittedSubtrees()).hasLength(2);
+    assertThat(nc.getExcludedSubtrees()).isNull();
 
     GeneralSubtree uriSubtree = nc.getPermittedSubtrees()[0];
     assertThat(uriSubtree.getBase().getTagNo()).isEqualTo(GeneralName.uniformResourceIdentifier);
@@ -107,6 +108,7 @@ public class NameConstraintsModifierTest {
 
     NameConstraints nc = NameConstraints.getInstance(ext.getParsedValue());
     assertThat(nc.getPermittedSubtrees()).hasLength(1);
+    assertThat(nc.getExcludedSubtrees()).isNull();
 
     GeneralSubtree uriSubtree = nc.getPermittedSubtrees()[0];
     assertThat(uriSubtree.getBase().getTagNo()).isEqualTo(GeneralName.uniformResourceIdentifier);

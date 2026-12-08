@@ -55,7 +55,6 @@ java_test(
     deps = [
         "//java/com/google/tca/adapters",
         "//java/com/google/tca/adapters/certsigning",
-        "//java/com/google/tca/domain",
         "//java/com/google/tca/domain/policy",
         "@maven//:com_google_guava_guava",
         "@maven//:com_google_protobuf_protobuf_java",
@@ -63,7 +62,6 @@ java_test(
         "@maven//:junit_junit",
         "@maven//:org_bouncycastle_bcpkix_jdk18on",
         "@maven//:org_bouncycastle_bcprov_jdk18on",
-        "@maven//:org_mockito_mockito_core",
     ],
 )
 

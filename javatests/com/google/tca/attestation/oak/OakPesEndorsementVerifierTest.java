@@ -27,6 +27,10 @@ import com.google.oak.attestation.v1.AttestationResults;
 import com.google.oak.attestation.v1.ContainerEndorsement;
 import com.google.oak.attestation.v1.Endorsements;
 import com.google.oak.attestation.v1.ReferenceValues;
+import com.google.oak.attestation.v1.SkipVerification;
+import com.google.oak.attestation.v1.TimeStampTokenReferenceValue;
+import com.google.oak.attestation.v1.TimeStampTokenReferenceValueSet;
+import com.google.oak.attestation.v1.TsaReferenceValue;
 import com.google.oak.attestation.v1.VerifyingKey;
 import com.google.oak.attestation.v1.VerifyingKeySet;
 import com.google.protobuf.ByteString;
@@ -160,6 +164,17 @@ public class OakPesEndorsementVerifierTest {
         .getBinaryBuilder()
         .getPesEndorsementBuilder()
         .setPublisherId(publisherId);
+    return builder.build();
+  }
+
+  private static ReferenceValues withTsaReferenceValue(TsaReferenceValue tsa) {
+    ReferenceValues.Builder builder = baseReferenceValues.toBuilder();
+    builder
+        .getOakContainersBuilder()
+        .getContainerLayerBuilder()
+        .getBinaryBuilder()
+        .getPesEndorsementBuilder()
+        .setTsa(tsa);
     return builder.build();
   }
 
@@ -320,10 +335,89 @@ public class OakPesEndorsementVerifierTest {
                     invalidDualSignedEndorsements,
                     baseReferenceValues.toByteArray()));
 
-    assertThat(exception.getMessage()).contains("failed to verify any PES endorsement signature");
+    assertThat(exception.getMessage()).contains("verifying PES endorsement signatures");
     assertThat(exception.getMessage()).contains("signature[0]");
     assertThat(exception.getMessage()).contains("PES public key not found in trusted key set");
     assertThat(exception.getMessage()).contains("signature[1]");
     assertThat(exception.getMessage()).contains("failed to verify RSA signature");
+  }
+
+  @Test
+  public void testOakVerifier_pesEndorsement_tsaSkip_succeeds() throws Exception {
+    ReferenceValues refValues =
+        withTsaReferenceValue(
+            TsaReferenceValue.newBuilder().setSkip(SkipVerification.getDefaultInstance()).build());
+
+    AttestationResults results =
+        verifier.verify(
+            VALID_TEST_TIMESTAMP_MILLIS, evidence, endorsements, refValues.toByteArray());
+
+    assertThat(results.getStatus()).isEqualTo(AttestationResults.Status.STATUS_SUCCESS);
+  }
+
+  @Test
+  public void testOakVerifier_pesEndorsement_emptyTsaReferenceValue_fails() {
+    ReferenceValues refValues = withTsaReferenceValue(TsaReferenceValue.getDefaultInstance());
+
+    AttestationVerificationException exception =
+        assertThrows(
+            AttestationVerificationException.class,
+            () ->
+                verifier.verify(
+                    VALID_TEST_TIMESTAMP_MILLIS, evidence, endorsements, refValues.toByteArray()));
+
+    assertThat(exception.getMessage()).contains("empty TSA reference value");
+  }
+
+  @Test
+  public void testOakVerifier_pesEndorsement_tsaRequiredWithMissingToken_fails() {
+    byte[] validX509Der =
+        Base64.getDecoder()
+            .decode(
+                validPesSignatureJson
+                    .getAsJsonObject("verificationMaterial")
+                    .getAsJsonObject("x509Certificate")
+                    .get("derBytes")
+                    .getAsString());
+    ReferenceValues refValues =
+        withTsaReferenceValue(
+            TsaReferenceValue.newBuilder()
+                .setTimeStampToken(
+                    TimeStampTokenReferenceValueSet.newBuilder()
+                        .addReferenceValues(
+                            TimeStampTokenReferenceValue.newBuilder()
+                                .setTrustedCertificateDer(ByteString.copyFrom(validX509Der))))
+                .build());
+
+    AttestationVerificationException exception =
+        assertThrows(
+            AttestationVerificationException.class,
+            () ->
+                verifier.verify(
+                    VALID_TEST_TIMESTAMP_MILLIS, evidence, endorsements, refValues.toByteArray()));
+
+    assertThat(exception.getMessage()).contains("MissingTimeStampToken");
+  }
+
+  @Test
+  public void testOakVerifier_pesEndorsement_tsaInvalidRootCertDer_fails() {
+    ReferenceValues refValues =
+        withTsaReferenceValue(
+            TsaReferenceValue.newBuilder()
+                .setTimeStampToken(
+                    TimeStampTokenReferenceValueSet.newBuilder()
+                        .addReferenceValues(
+                            TimeStampTokenReferenceValue.newBuilder()
+                                .setTrustedCertificateDer(ByteString.copyFromUtf8("invalid der"))))
+                .build());
+
+    AttestationVerificationException exception =
+        assertThrows(
+            AttestationVerificationException.class,
+            () ->
+                verifier.verify(
+                    VALID_TEST_TIMESTAMP_MILLIS, evidence, endorsements, refValues.toByteArray()));
+
+    assertThat(exception.getMessage()).contains("parsing trusted TSA root certificates");
   }
 }

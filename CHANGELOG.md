@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## 0.16.0 (2026-12-08)
+
+
+### Dependencies
+
+* **deps:** Bump Oak for RFC 3161 TSA verification
+* **deps:** Upgrade BC, Logback, AWS SDK, Tink
+
+
+### Features
+
+* Validate SPIFFE URI segments in SAN modifier
+
+
+### Bug Fixes
+
+* Omit empty excluded NameConstraints subtrees
+* Use SecureRandom for X.509 serial numbers
+
+
+### Documentation
+
+* Update GEMINI.md with code-style decsions on nullability
+
 ## 0.15.0 (2026-11-25)
 
 
