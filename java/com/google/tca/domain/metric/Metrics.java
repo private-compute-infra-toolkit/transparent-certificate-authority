@@ -22,6 +22,9 @@ public interface Metrics {
   /** Tracks the success or failure of JWT token authentication. */
   void incrementAuthenticationCounter(Status status);
 
+  /** Tracks the success or failure of AWS STS authentication. */
+  void incrementStsAuthenticationCounter(Status status);
+
   void incrementProcessingCounter(ProcessingStatus status);
 
   void allowMetricsForClientId(String clientId);
@@ -39,8 +42,11 @@ public interface Metrics {
   /** Records the duration of an OIDC JWKS key fetch call. */
   void recordOidcJwksFetchTime(Duration duration);
 
-  /** Records the total duration of an OIDC JWT authentication call in JwtInterceptor. */
+  /** Records the total duration of an OIDC JWT authentication call in AuthInterceptor. */
   void recordOidcAuthenticationTime(Duration duration);
+
+  /** Records the total duration of an AWS STS authentication call. */
+  void recordStsAuthenticationTime(Duration duration);
 
   /** Records the duration of a sub-operation within the certificate issuance call. */
   void recordIssuanceSubOperationTime(IssuanceSubOperation operation, Duration duration);

@@ -12,11 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_tarball")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//:pkg.bzl", "pkg_tar")
 
 # Note: use reproducible versions of these binaries.
-_PROXY_BINARY_FILES = [Label("//cc/aws/proxy/src:proxy_preload"), Label("//cc/aws/proxy/src:proxify"), Label("//cc/aws/proxy/src:socket_vendor")]
+_PROXY_BINARY_FILES = [
+    Label("//cc/aws/proxy/src:proxy_preload"),
+    Label("//cc/aws/proxy/src:proxify"),
+    Label("//cc/aws/proxy/src:socket_vendor"),
+    Label("//rust/aws/dns_forwarder:dns_forwarder"),
+]
 
 def java_enclave_image(
         *,
@@ -70,21 +75,36 @@ def java_enclave_image(
     # Combine app layer with additional tars
     tars = [name + "_app_layer"] + additional_tars
 
+    # Distroless Java 17 Debian 13 bundles Temurin instead of Debian's OpenJDK,
+    # so include Debian multiarch JNI directories in the default library path.
+    default_jni_ld_path = "/usr/lib/x86_64-linux-gnu/jni:/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu"
+    merged_env = dict(enclave_env_variables)
+    merged_env["LD_LIBRARY_PATH"] = ":".join(
+        [p for p in (merged_env.get("LD_LIBRARY_PATH"), default_jni_ld_path) if p],
+    )
+
     oci_image(
         name = name,
         base = Label("@container_tools_java_base"),
         entrypoint = enclave_cmd,
-        env = enclave_env_variables,
+        env = merged_env,
         tars = tars,
     )
 
-    oci_tarball(
-        name = name + "_oci_tar",
+    oci_load(
+        name = name + "_oci_load",
+        format = "docker",
         image = name,
         repo_tags = ["bazel:" + name],
     )
 
-    # Extract the tarball file from the directory produced by oci_tarball
+    native.filegroup(
+        name = name + "_oci_tar",
+        srcs = [":" + name + "_oci_load"],
+        output_group = "tarball",
+    )
+
+    # Extract the tarball file from the oci_load output group
     native.genrule(
         name = name + ".tar",
         srcs = [name + "_oci_tar"],

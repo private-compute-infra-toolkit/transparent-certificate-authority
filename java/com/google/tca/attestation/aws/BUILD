@@ -30,14 +30,15 @@ java_library(
     deps = [
         "//java/com/google/tca/adapters",
         "//java/com/google/tca/attestation/common",
+        "//java/com/google/tca/cose",
         "//java/com/google/tca/domain",
         "//java/com/google/tca/domain/attestation",
         "//java/com/google/tca/domain/policy",
-        "@maven//:com_augustcellars_cose_cose_java",
-        "@maven//:com_fasterxml_jackson_dataformat_jackson_dataformat_cbor",
+        "//java/com/google/tca/proto:tca_policy_java_proto",
+        "//java/com/google/tca/proto:transparent_certificate_authority_java_proto",
         "@maven//:com_google_flogger_flogger",
         "@maven//:com_google_guava_guava",
-        "@maven//:com_upokecenter_cbor",
+        "@maven//:com_google_protobuf_protobuf_java",
         "@maven//:jakarta_inject_jakarta_inject_api",
     ],
 )

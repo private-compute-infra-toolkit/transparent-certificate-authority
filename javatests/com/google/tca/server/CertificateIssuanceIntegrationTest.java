@@ -216,14 +216,14 @@ public class CertificateIssuanceIntegrationTest {
         injector.getInstance(TransparentCertificateAuthorityGrpcHandler.class);
     TrustedCertificateAuthorityGrpcHandler legacyService =
         injector.getInstance(TrustedCertificateAuthorityGrpcHandler.class);
-    JwtInterceptor jwtInterceptor = injector.getInstance(JwtInterceptor.class);
+    AuthInterceptor authInterceptor = injector.getInstance(AuthInterceptor.class);
     PrometheusMeterRegistry meterRegistry = injector.getInstance(PrometheusMeterRegistry.class);
 
     TrustPackageProvider certProvider = injector.getInstance(TrustPackageProvider.class);
 
     tcaServer =
         new TcaServer(
-            ANY_PORT, service, legacyService, jwtInterceptor, meterRegistry, certProvider);
+            ANY_PORT, service, legacyService, authInterceptor, meterRegistry, certProvider);
     tcaServer.start().join();
 
     channel =

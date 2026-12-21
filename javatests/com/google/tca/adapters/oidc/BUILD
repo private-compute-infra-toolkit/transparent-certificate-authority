@@ -46,3 +46,18 @@ java_test(
         "@maven//:org_mockito_mockito_core",
     ],
 )
+
+java_test(
+    name = "OidcJwtAuthenticatorTest",
+    size = "small",
+    srcs = ["OidcJwtAuthenticatorTest.java"],
+    deps = [
+        "//java/com/google/tca/adapters/oidc",
+        "//java/com/google/tca/domain",
+        "//java/com/google/tca/domain/metric",
+        "@maven//:com_google_truth_truth",
+        "@maven//:io_jsonwebtoken_jjwt_api",
+        "@maven//:junit_junit",
+        "@maven//:org_mockito_mockito_core",
+    ],
+)

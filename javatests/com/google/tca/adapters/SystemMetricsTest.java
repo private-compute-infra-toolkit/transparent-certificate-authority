@@ -272,6 +272,24 @@ public class SystemMetricsTest {
   }
 
   @Test
+  public void stsAuthenticationMetrics_succeed() {
+    systemMetrics.incrementStsAuthenticationCounter(Status.SUCCESS);
+    systemMetrics.incrementStsAuthenticationCounter(Status.FAILURE);
+    systemMetrics.recordStsAuthenticationTime(Duration.ofMillis(75));
+
+    assertThat(
+            registry.get("tca.stsAuthenticationStatus").tag("status", "success").counter().count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry.get("tca.stsAuthenticationStatus").tag("status", "failure").counter().count())
+        .isEqualTo(1.0);
+    assertThat(registry.get("tca.sts_authentication_time").timer().count()).isEqualTo(1L);
+    assertThat(registry.get("tca.sts_authentication_time").timer().totalTime(TimeUnit.SECONDS))
+        .isWithin(0.01)
+        .of(0.075);
+  }
+
+  @Test
   public void recordIssuanceSubOperationTime_succeeds() {
     systemMetrics.recordIssuanceSubOperationTime(
         IssuanceSubOperation.VERIFY_ATTESTATION, Duration.ofMillis(150));

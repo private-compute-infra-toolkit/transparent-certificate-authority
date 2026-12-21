@@ -23,6 +23,8 @@ import com.google.common.flogger.FluentLogger;
 import com.google.mbs.domain.TrustPackageProvider;
 import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.AggregatedHttpResponse;
+import com.linecorp.armeria.common.HttpHeaderNames;
+import com.linecorp.armeria.common.HttpHeaders;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.grpc.GrpcMeterIdPrefixFunction;
@@ -58,7 +60,7 @@ public class TcaServer {
       int port,
       TransparentCertificateAuthorityGrpcHandler service,
       TrustedCertificateAuthorityGrpcHandler legacyService,
-      JwtInterceptor jwtInterceptor,
+      AuthInterceptor authInterceptor,
       PrometheusMeterRegistry meterRegistry,
       TrustPackageProvider trustPackageProvider) {
     this.port = port;
@@ -68,8 +70,8 @@ public class TcaServer {
 
     final GrpcService grpcService =
         GrpcService.builder()
-            .addService(ServerInterceptors.intercept(service, jwtInterceptor))
-            .addService(ServerInterceptors.intercept(legacyService, jwtInterceptor))
+            .addService(ServerInterceptors.intercept(service, authInterceptor))
+            .addService(ServerInterceptors.intercept(legacyService, authInterceptor))
             .addService(ProtoReflectionService.newInstance())
             .addService(healthManager.getGrpcHealthService())
             .enableHttpJsonTranscoding(true)
@@ -97,8 +99,17 @@ public class TcaServer {
                 })
             .service(
                 "/metrics", PrometheusExpositionService.of(meterRegistry.getPrometheusRegistry()))
-            .decorator(LoggingService.newDecorator())
+            .decorator(
+                LoggingService.builder()
+                    .requestHeadersSanitizer((ctx, headers) -> sanitizeRequestHeaders(headers))
+                    .newDecorator())
             .build();
+  }
+
+  static HttpHeaders sanitizeRequestHeaders(HttpHeaders headers) {
+    return headers.contains(HttpHeaderNames.AUTHORIZATION)
+        ? headers.toBuilder().set(HttpHeaderNames.AUTHORIZATION, "[REDACTED]").build()
+        : headers;
   }
 
   private static Function<HttpService, HttpService> createErrorLoggingDecorator() {

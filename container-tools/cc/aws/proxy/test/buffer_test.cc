@@ -18,8 +18,13 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <cstdint>
+#include <cstring>
 #include <memory>
+#include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -313,6 +318,179 @@ TEST(BufferTest, DrainExactBlockToEmptyBuffer) {
     sz += b.len;
   }
   EXPECT_EQ(sz, buf.data_size());
+}
+
+// Verifies vector capacity preallocation does not over-reserve when the end
+// block is already full.
+TEST(BufferTest, NumBuffersToReserveWhenEndBlockFull) {
+  TestBuffer buf;
+  buf.Reserve<TestSysBuf>(block_capacity);
+  buf.Commit(block_capacity);
+
+  auto v = buf.Reserve<TestSysBuf>(1);
+  EXPECT_EQ(v.size(), 1u);
+  EXPECT_EQ(v.capacity(), 1u);
+  buf.Commit(1);
+}
+
+// Verifies zero-byte reserves allocate no vector capacity and partial end
+// blocks are accounted for once when reserving across block boundaries.
+TEST(BufferTest, NumBuffersToReservePartialAndZero) {
+  TestBuffer buf;
+  buf.Reserve<TestSysBuf>(1);
+  buf.Commit(1);
+
+  auto zero_reserve = buf.Reserve<TestSysBuf>(0);
+  EXPECT_EQ(zero_reserve.size(), 0u);
+  EXPECT_EQ(zero_reserve.capacity(), 0u);
+  buf.Commit(0);
+
+  auto span_reserve = buf.Reserve<TestSysBuf>(block_capacity);
+  EXPECT_EQ(span_reserve.size(), 2u);
+  EXPECT_EQ(span_reserve.capacity(), 2u);
+  buf.Commit(block_capacity);
+}
+
+// Verifies Delete and DeleteChain ignore null pointers and Clear resets size.
+TEST(FreelistTest, NullDeleteAndClearResetsSize) {
+  Freelist<Block> freelist;
+  freelist.Delete(nullptr);
+  freelist.DeleteChain(nullptr);
+  EXPECT_EQ(freelist.Size(), 0u);
+
+  Block* block = freelist.New();
+  ASSERT_NE(block, nullptr);
+  freelist.Delete(block);
+  EXPECT_EQ(freelist.Size(), 1u);
+
+  freelist.Clear();
+  EXPECT_EQ(freelist.Size(), 0u);
+}
+
+// Verifies concurrent New and Delete calls maintain exclusive block ownership
+// and data integrity without ABA duplicates or ordering races.
+TEST(FreelistTest, ConcurrentNewAndDeleteOwnership) {
+  Freelist<Block> freelist;
+  freelist.FillN(4);
+
+  constexpr int kThreads = 4;
+  constexpr int kIterations = 2000;
+  std::mutex active_mu;
+  std::unordered_map<Block*, int> active_counts;
+  std::atomic<int> ready{0};
+  std::atomic<int> null_count{0};
+  std::atomic<int> duplicate_count{0};
+  std::atomic<int> corruption_count{0};
+
+  auto worker = [&](int tid) {
+    ready.fetch_add(1, std::memory_order_acq_rel);
+    while (ready.load(std::memory_order_acquire) < kThreads) {
+    }
+    const uint8_t canary = static_cast<uint8_t>(0xA0 + tid);
+    for (int i = 0; i < kIterations; ++i) {
+      Block* b = freelist.New();
+      if (b == nullptr) {
+        null_count.fetch_add(1, std::memory_order_relaxed);
+        continue;
+      }
+      {
+        std::lock_guard<std::mutex> lock(active_mu);
+        if (++active_counts[b] > 1) {
+          duplicate_count.fetch_add(1, std::memory_order_relaxed);
+        }
+      }
+      std::memset(b->buf, canary, block_capacity);
+      std::this_thread::yield();
+      for (size_t j = 0; j < block_capacity; ++j) {
+        if (static_cast<uint8_t>(b->buf[j]) != canary) {
+          corruption_count.fetch_add(1, std::memory_order_relaxed);
+          break;
+        }
+      }
+      {
+        std::lock_guard<std::mutex> lock(active_mu);
+        auto it = active_counts.find(b);
+        if (it != active_counts.end() && --(it->second) == 0) {
+          active_counts.erase(it);
+        }
+      }
+      freelist.Delete(b);
+    }
+  };
+
+  std::vector<std::thread> threads;
+  threads.reserve(kThreads);
+  for (int tid = 0; tid < kThreads; ++tid) {
+    threads.emplace_back(worker, tid);
+  }
+  for (auto& t : threads) {
+    t.join();
+  }
+
+  EXPECT_EQ(null_count.load(), 0);
+  EXPECT_EQ(duplicate_count.load(), 0);
+  EXPECT_EQ(corruption_count.load(), 0);
+  EXPECT_GE(freelist.Size(), 4u);
+}
+
+// Verifies two threads racing to pop the sole remaining freelist block both
+// succeed safely without dereferencing a null head pointer.
+TEST(FreelistTest, ConcurrentNewOnSingleBlockNullDeref) {
+  Freelist<Block> freelist;
+  freelist.FillN(1);
+
+  constexpr int kIterations = 5000;
+  std::atomic<int> start_gen{0};
+  std::atomic<int> worker_done[2];
+  worker_done[0].store(0, std::memory_order_relaxed);
+  worker_done[1].store(0, std::memory_order_relaxed);
+  Block* blocks[2] = {nullptr, nullptr};
+
+  auto worker = [&](int idx) {
+    int expected_gen = 1;
+    while (true) {
+      int gen = start_gen.load(std::memory_order_acquire);
+      while (gen < expected_gen) {
+        gen = start_gen.load(std::memory_order_acquire);
+      }
+      if (gen > kIterations) {
+        return;
+      }
+      blocks[idx] = freelist.New();
+      worker_done[idx].store(expected_gen, std::memory_order_release);
+      ++expected_gen;
+    }
+  };
+
+  std::thread t0(worker, 0);
+  std::thread t1(worker, 1);
+
+  for (int iter = 1; iter <= kIterations; ++iter) {
+    start_gen.store(iter, std::memory_order_release);
+    while (worker_done[0].load(std::memory_order_acquire) < iter ||
+           worker_done[1].load(std::memory_order_acquire) < iter) {
+    }
+    Block* b0 = blocks[0];
+    Block* b1 = blocks[1];
+    EXPECT_NE(b0, nullptr);
+    EXPECT_NE(b1, nullptr);
+    EXPECT_NE(b0, b1);
+    EXPECT_EQ(freelist.Size(), 0u);
+    if (b0 != nullptr) {
+      freelist.Delete(b0);
+    }
+    if (b1 != nullptr && b1 != b0) {
+      Block::Dealloc(b1);
+    }
+    if (HasFailure()) {
+      break;
+    }
+  }
+
+  start_gen.store(kIterations + 1, std::memory_order_release);
+  t0.join();
+  t1.join();
+  EXPECT_EQ(freelist.Size(), 1u);
 }
 
 }  // namespace test

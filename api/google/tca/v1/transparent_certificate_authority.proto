@@ -64,9 +64,27 @@ message OakAttestationEvidence {
 }
 
 message AwsAttestationEvidence {
+  // UTF-8 Base64-encoded AWS Nitro Security Module (`/dev/nsm`) COSE_Sign1
+  // (CBOR) attestation document, where:
+  // - `public_key` holds the DER-encoded SubjectPublicKeyInfo of the CSR
+  //   public key.
+  // - `user_data` holds a protobuf-serialized `AwsAttestationUserData`
+  //   message (binary wire format).
   bytes attestation_token = 1;
 }
 
 message GcpAttestationEvidence {
   bytes attestation_token = 1;
+}
+
+// Enclave-asserted `user_data` serialized as binary protobuf bytes into an AWS
+// Nitro attestation document. Because an enclave resolves EC2 Instance Metadata
+// Service (IMDS) fields through its parent host, TCA only trusts these values
+// after verifying `PCR0` and cross-checking against the authenticated AWS STS
+// identity.
+message AwsAttestationUserData {
+  // AWS account ID resolved from EC2 IMDS, e.g. "123456789012".
+  string account_id = 1;
+  // AWS region resolved from EC2 IMDS, e.g. "us-east-1".
+  string region = 2;
 }

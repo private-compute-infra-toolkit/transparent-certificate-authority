@@ -14,6 +14,7 @@
 
 #include "proxy/src/protocol.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -91,4 +92,51 @@ void EnvGetVal(const char* env_name, unsigned int& val) {
   if (errno == 0 && v < UINT_MAX) {
     val = static_cast<unsigned int>(v);
   }
+}
+
+bool IsLocalDnsForwarderAddr(const sockaddr* addr, socklen_t addrlen) {
+  if (addr == nullptr || addrlen < sizeof(sa_family_t)) {
+    return false;
+  }
+  const auto is_local_v4 = [](uint32_t net_ip) {
+    const uint32_t host_ip = ntohl(net_ip);
+    return (host_ip & 0xFF000000u) == 0x7F000000u || host_ip == INADDR_ANY;
+  };
+  if (addr->sa_family == AF_INET) {
+    if (addrlen < sizeof(sockaddr_in)) {
+      return false;
+    }
+    const auto* v4 = reinterpret_cast<const sockaddr_in*>(addr);
+    return is_local_v4(v4->sin_addr.s_addr) &&
+           ntohs(v4->sin_port) == kDefaultDnsPort;
+  }
+  if (addr->sa_family == AF_INET6) {
+    if (addrlen < sizeof(sockaddr_in6)) {
+      return false;
+    }
+    const auto* v6 = reinterpret_cast<const sockaddr_in6*>(addr);
+    if (ntohs(v6->sin6_port) != kDefaultDnsPort) {
+      return false;
+    }
+    if (IN6_IS_ADDR_LOOPBACK(&v6->sin6_addr) ||
+        IN6_IS_ADDR_UNSPECIFIED(&v6->sin6_addr)) {
+      return true;
+    }
+    if (IN6_IS_ADDR_V4MAPPED(&v6->sin6_addr)) {
+      uint32_t v4_net = 0;
+      memcpy(&v4_net, &v6->sin6_addr.s6_addr[12], sizeof(v4_net));
+      return is_local_v4(v4_net);
+    }
+  }
+  return false;
+}
+
+bool MakeAwsDnsAddr(sockaddr_in* out_addr) {
+  if (out_addr == nullptr) {
+    return false;
+  }
+  memset(out_addr, 0, sizeof(*out_addr));
+  out_addr->sin_family = AF_INET;
+  out_addr->sin_port = htons(kDefaultDnsPort);
+  return inet_pton(AF_INET, kAwsVpcDnsResolverIp, &out_addr->sin_addr) == 1;
 }

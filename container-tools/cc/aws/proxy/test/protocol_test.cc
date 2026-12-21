@@ -50,3 +50,80 @@ TEST(ProtocolTest, FillAddrPortV6) {
             sizeof(expected));
   EXPECT_EQ(memcmp(buffer, expected, sizeof(expected)), 0);
 }
+
+TEST(ProtocolTest, IsLocalDnsForwarderAddr) {
+  EXPECT_FALSE(IsLocalDnsForwarderAddr(nullptr, 0));
+  EXPECT_FALSE(IsLocalDnsForwarderAddr(nullptr, sizeof(sockaddr_in)));
+
+  sockaddr_in v4{};
+  v4.sin_family = AF_INET;
+  v4.sin_port = htons(kDefaultDnsPort);
+  ASSERT_EQ(inet_pton(AF_INET, "127.0.0.1", &v4.sin_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), sizeof(v4)));
+  EXPECT_FALSE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), 0));
+  EXPECT_FALSE(IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4),
+                                       sizeof(sa_family_t)));
+  EXPECT_FALSE(IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4),
+                                       sizeof(sockaddr_in) - 1));
+
+  ASSERT_EQ(inet_pton(AF_INET, "127.0.0.53", &v4.sin_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), sizeof(v4)));
+
+  ASSERT_EQ(inet_pton(AF_INET, "0.0.0.0", &v4.sin_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), sizeof(v4)));
+
+  v4.sin_port = htons(50052);
+  EXPECT_FALSE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), sizeof(v4)));
+
+  ASSERT_EQ(inet_pton(AF_INET, "127.0.0.1", &v4.sin_addr), 1);
+  EXPECT_FALSE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), sizeof(v4)));
+
+  v4.sin_port = htons(kDefaultDnsPort);
+  ASSERT_EQ(inet_pton(AF_INET, "8.8.8.8", &v4.sin_addr), 1);
+  EXPECT_FALSE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v4), sizeof(v4)));
+
+  sockaddr_in6 v6{};
+  v6.sin6_family = AF_INET6;
+  v6.sin6_port = htons(kDefaultDnsPort);
+  ASSERT_EQ(inet_pton(AF_INET6, "::1", &v6.sin6_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v6), sizeof(v6)));
+  EXPECT_FALSE(IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v6),
+                                       sizeof(sockaddr_in6) - 1));
+
+  ASSERT_EQ(inet_pton(AF_INET6, "::", &v6.sin6_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v6), sizeof(v6)));
+
+  ASSERT_EQ(inet_pton(AF_INET6, "::ffff:127.0.0.1", &v6.sin6_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v6), sizeof(v6)));
+
+  ASSERT_EQ(inet_pton(AF_INET6, "::ffff:0.0.0.0", &v6.sin6_addr), 1);
+  EXPECT_TRUE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v6), sizeof(v6)));
+
+  v6.sin6_port = htons(8080);
+  EXPECT_FALSE(
+      IsLocalDnsForwarderAddr(reinterpret_cast<const sockaddr*>(&v6), sizeof(v6)));
+}
+
+TEST(ProtocolTest, MakeAwsDnsAddr) {
+  EXPECT_FALSE(MakeAwsDnsAddr(nullptr));
+
+  sockaddr_in addr{};
+  ASSERT_TRUE(MakeAwsDnsAddr(&addr));
+  EXPECT_EQ(addr.sin_family, AF_INET);
+  EXPECT_EQ(ntohs(addr.sin_port), kDefaultDnsPort);
+  char ip_str[INET_ADDRSTRLEN] = {};
+  ASSERT_NE(inet_ntop(AF_INET, &addr.sin_addr, ip_str, sizeof(ip_str)),
+            nullptr);
+  EXPECT_STREQ(ip_str, kAwsVpcDnsResolverIp);
+}

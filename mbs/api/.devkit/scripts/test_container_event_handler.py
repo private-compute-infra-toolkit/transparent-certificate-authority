@@ -60,15 +60,6 @@ class TestSocketCancelEvent(unittest.TestCase):
 class TestContainerEventHandler(unittest.TestCase):
     """Tests for container_event_handler functions."""
 
-    # copybara:strip_begin
-    def setUp(self) -> None:
-        """Sets up the test case by mocking emit_metric."""
-        self.emit_patcher = patch("scripts.container_event_handler.emit_metric")
-        self.mock_emit = self.emit_patcher.start()
-        self.addCleanup(self.emit_patcher.stop)
-
-    # copybara:strip_end
-
     @patch("scripts.container_event_handler.logging")
     def test_handle_entrypoint_end_time_ms_success(
         self, mock_logging: MagicMock
@@ -275,61 +266,6 @@ class TestContainerEventHandler(unittest.TestCase):
         mock_socket.bind.assert_called_once_with(("127.0.0.1", 0))
         mock_thread_class.assert_called_once()
         mock_thread_class.return_value.start.assert_called_once()
-
-    # copybara:strip_begin
-    @patch("scripts.container_event_handler.emit_metric")
-    @patch("scripts.container_event_handler.logging")
-    def test_emit_latency_metric_success(
-        self, mock_logging: MagicMock, mock_emit: MagicMock
-    ) -> None:
-        """Test successful metric emission."""
-        del mock_logging
-        with patch.dict(
-            os.environ,
-            {
-                "METRICS_DEVKIT_COMMAND": "my_command",
-                "METRICS_PROJECT_ID": "my_project",
-            },
-        ):
-            container_event_handler.emit_latency_metric("1000", "2000")
-            mock_emit.assert_called_once()
-            self.assertEqual(
-                mock_emit.call_args.kwargs["user_fields"]["command"], "my_command"
-            )
-            self.assertEqual(
-                mock_emit.call_args.kwargs["user_fields"]["project_id"], "my_project"
-            )
-
-    @patch("scripts.container_event_handler.emit_metric")
-    @patch("scripts.container_event_handler.logging")
-    def test_emit_latency_metric_no_command_name(
-        self, mock_logging: MagicMock, mock_emit: MagicMock
-    ) -> None:
-        """Test metric emission when environment variables are missing."""
-        del mock_logging
-        with patch.dict(os.environ, {}, clear=True):
-            container_event_handler.emit_latency_metric("1000", "2000")
-            mock_emit.assert_called_once()
-            self.assertEqual(
-                mock_emit.call_args.kwargs["user_fields"]["command"], "unknown"
-            )
-            self.assertEqual(
-                mock_emit.call_args.kwargs["user_fields"]["project_id"], "unknown"
-            )
-
-    @patch("scripts.container_event_handler.emit_metric")
-    @patch("scripts.container_event_handler.logging")
-    def test_emit_latency_metric_error(
-        self, mock_logging: MagicMock, mock_emit: MagicMock
-    ) -> None:
-        """Test metric emission with exception."""
-        mock_emit.side_effect = Exception("Emission failed")
-        container_event_handler.emit_latency_metric("1000", "2000")
-        mock_logging.warning.assert_called_with(
-            "Failed to emit metrics: %s", mock_emit.side_effect
-        )
-
-    # copybara:strip_end
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -19,20 +19,20 @@ package com.google.tca.attestation.aws;
 import static com.google.common.truth.Truth.assertThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import COSE.MessageTag;
-import COSE.Sign1Message;
 import com.google.common.io.Resources;
 import com.google.protobuf.ByteString;
 import com.google.tca.adapters.AwsAttestationEvidence;
 import com.google.tca.adapters.KeyDecoderImpl;
+import com.google.tca.cose.AttestationPayload;
+import com.google.tca.cose.CoseSign1;
 import com.google.tca.domain.KeyDecoder;
+import com.google.tca.domain.TimeProvider;
 import com.google.tca.domain.attestation.AttestationEvidence;
 import com.google.tca.domain.policy.ReferenceValues;
-import com.upokecenter.cbor.CBORObject;
-import java.io.ByteArrayInputStream;
+import com.google.tca.domain.policy.ReferenceValuesType;
+import com.google.tca.policy.v2.AwsReferenceValues;
+import java.security.KeyPairGenerator;
 import java.security.PublicKey;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.Base64;
 import org.junit.Before;
@@ -43,98 +43,127 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public class AwsAttestationVerifierTest {
 
+  private static final String GOLDEN_DOC_PATH =
+      "com/google/tca/attestation/aws/resources/golden_attestation_doc.cbor";
   private static final String SAMPLE_ATTESTATION_PATH =
       "com/google/tca/attestation/aws/resources/sample_attestation.b64";
-  private static final String TCA_ROOT_CERT_PATH =
-      "com/google/tca/attestation/aws/resources/tca_root_certificate.pem";
-  private AwsAttestationVerifier verifier;
-  private String sampleAttestationDocBase64;
-  X509Certificate rootCertificate;
+
+  private static final String EXPECTED_ACCOUNT_ID = "testAccountId12345";
+  private static final String EXPECTED_REGION = "testRegionId";
+
   private final KeyDecoder keyDecoder = new KeyDecoderImpl();
-  private final ReferenceValues unused = null;
+  private AwsAttestationVerifier verifier;
+  private byte[] goldenDoc;
+  private PublicKey goldenPublicKey;
+  private ReferenceValues validReferenceValues;
 
   @Before
   public void setUp() throws Exception {
-    sampleAttestationDocBase64 =
-        Resources.toString(Resources.getResource(SAMPLE_ATTESTATION_PATH), UTF_8)
-            .replaceAll("\\s", "");
-    byte[] sampleAttestationDoc = Base64.getDecoder().decode(sampleAttestationDocBase64);
-    // Extract nonce and validity date from the document payload
-    Sign1Message sign1Message =
-        (Sign1Message) Sign1Message.DecodeFromBytes(sampleAttestationDoc, MessageTag.Sign1);
-    CBORObject payloadCbor = CBORObject.DecodeFromBytes(sign1Message.GetContent());
+    goldenDoc = Resources.toByteArray(Resources.getResource(GOLDEN_DOC_PATH));
+    CoseSign1 sign1 = CoseSign1.decode(goldenDoc);
+    AttestationPayload payload = AttestationPayload.parse(sign1.payload());
 
-    byte[] leafCertBytes = payloadCbor.get("certificate").GetByteString();
-    CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-    X509Certificate leafCert =
-        (X509Certificate) certFactory.generateCertificate(new ByteArrayInputStream(leafCertBytes));
-    Instant validityDate = leafCert.getNotBefore().toInstant();
-
-    rootCertificate =
-        (X509Certificate)
-            certFactory.generateCertificate(
-                Resources.asByteSource(Resources.getResource(TCA_ROOT_CERT_PATH)).openStream());
-
-    // Adjust verifier to use the specific validity date
-    verifier = new AwsAttestationVerifier(validityDate, keyDecoder);
-  }
-
-  private PublicKey getPublicKey() {
-    try {
-      byte[] sampleAttestationDoc = Base64.getDecoder().decode(sampleAttestationDocBase64);
-      Sign1Message sign1Message =
-          (Sign1Message) Sign1Message.DecodeFromBytes(sampleAttestationDoc, MessageTag.Sign1);
-      CBORObject payloadCbor = CBORObject.DecodeFromBytes(sign1Message.GetContent());
-      byte[] publicKeyBytes = payloadCbor.get("public_key").GetByteString();
-      return keyDecoder.decodeRawPublicKey(publicKeyBytes);
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
+    goldenPublicKey = keyDecoder.decodeRawPublicKey(payload.publicKey().orElseThrow());
+    verifier = new AwsAttestationVerifier(keyDecoder, fixedTime(payload.timestamp().orElseThrow()));
+    validReferenceValues =
+        new ReferenceValues(
+            ReferenceValuesType.AWS,
+            AwsReferenceValues.newBuilder()
+                .addAllowedPcr0Hex(payload.pcrs().get("0"))
+                .setExpectedAccountId(EXPECTED_ACCOUNT_ID)
+                .addAllowedRegions(EXPECTED_REGION)
+                .build()
+                .toByteString());
   }
 
   @Test
   public void verifyAttestation_success() {
-    boolean success =
-        verifier.verify(createAwsEvidence(sampleAttestationDocBase64), getPublicKey(), unused);
-
-    assertThat(success).isTrue();
+    assertThat(verifier.verify(createAwsEvidence(goldenDoc), goldenPublicKey, validReferenceValues))
+        .isTrue();
   }
 
   @Test
-  public void verifyAttestation_invalidBase64_returnsEmpty() {
-    boolean success = verifier.verify(createAwsEvidence("invalid base64"), getPublicKey(), null);
-    assertThat(success).isFalse();
+  public void verifyAttestation_missingUserDataInLegacySample_returnsFalse() throws Exception {
+    String legacyBase64 =
+        Resources.toString(Resources.getResource(SAMPLE_ATTESTATION_PATH), UTF_8)
+            .replaceAll("\\s", "");
+    byte[] legacyDoc = Base64.getDecoder().decode(legacyBase64);
+    AttestationPayload legacyPayload =
+        AttestationPayload.parse(CoseSign1.decode(legacyDoc).payload());
+    PublicKey legacyKey = keyDecoder.decodeRawPublicKey(legacyPayload.publicKey().orElseThrow());
+    AwsAttestationVerifier legacyClockVerifier =
+        new AwsAttestationVerifier(keyDecoder, fixedTime(legacyPayload.timestamp().orElseThrow()));
+    ReferenceValues legacyRef =
+        new ReferenceValues(
+            ReferenceValuesType.AWS,
+            AwsReferenceValues.newBuilder()
+                .addAllowedPcr0Hex(legacyPayload.pcrs().get("0"))
+                .setExpectedAccountId(EXPECTED_ACCOUNT_ID)
+                .addAllowedRegions(EXPECTED_REGION)
+                .build()
+                .toByteString());
+
+    assertThat(legacyClockVerifier.verify(createAwsEvidence(legacyDoc), legacyKey, legacyRef))
+        .isFalse();
   }
 
   @Test
-  public void verifyAttestation_corruptedDocument_returnsEmpty() {
-    byte[] corruptedDocBytes = Base64.getDecoder().decode(sampleAttestationDocBase64);
-    corruptedDocBytes[corruptedDocBytes.length - 10] ^= 0xFF; // Corrupt the signature part
-    String corruptedBase64 = Base64.getEncoder().encodeToString(corruptedDocBytes);
-    boolean success = verifier.verify(createAwsEvidence(corruptedBase64), getPublicKey(), unused);
-    assertThat(success).isFalse();
+  public void verifyAttestation_emptyOrMalformedCbor_returnsFalse() {
+    assertThat(
+            verifier.verify(createAwsEvidence(new byte[0]), goldenPublicKey, validReferenceValues))
+        .isFalse();
+    assertThat(
+            verifier.verify(
+                createAwsEvidence("not-valid-cbor".getBytes(UTF_8)),
+                goldenPublicKey,
+                validReferenceValues))
+        .isFalse();
   }
 
   @Test
-  public void verifyAttestation_keyMismatch_returnsEmpty() {
-    // Generate a random key that is different from the one in the attestation doc
-    PublicKey differentKey = rootCertificate.getPublicKey();
-
-    // Generate a new random key pair.
-    try {
-      java.security.KeyPairGenerator keyGen = java.security.KeyPairGenerator.getInstance("RSA");
-      keyGen.initialize(2048);
-      differentKey = keyGen.generateKeyPair().getPublic();
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-
-    boolean success =
-        verifier.verify(createAwsEvidence(sampleAttestationDocBase64), differentKey, unused);
-    assertThat(success).isFalse();
+  public void verifyAttestation_nonAwsReferenceValues_returnsFalse() {
+    assertThat(
+            verifier.verify(
+                createAwsEvidence(goldenDoc),
+                goldenPublicKey,
+                new ReferenceValues(ReferenceValuesType.OAK, ByteString.EMPTY)))
+        .isFalse();
   }
 
-  private AttestationEvidence createAwsEvidence(String token) {
-    return AwsAttestationEvidence.create(ByteString.copyFromUtf8(token));
+  @Test
+  public void verifyAttestation_corruptedDocument_returnsFalse() {
+    byte[] corrupted = goldenDoc.clone();
+    corrupted[corrupted.length - 10] ^= 0xFF;
+
+    assertThat(verifier.verify(createAwsEvidence(corrupted), goldenPublicKey, validReferenceValues))
+        .isFalse();
+  }
+
+  @Test
+  public void verifyAttestation_keyMismatch_returnsFalse() throws Exception {
+    KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
+    keyGen.initialize(2048);
+    PublicKey differentKey = keyGen.generateKeyPair().getPublic();
+
+    assertThat(verifier.verify(createAwsEvidence(goldenDoc), differentKey, validReferenceValues))
+        .isFalse();
+  }
+
+  private static TimeProvider fixedTime(Instant instant) {
+    return new TimeProvider() {
+      @Override
+      public long currentTimeMillis() {
+        return instant.toEpochMilli();
+      }
+
+      @Override
+      public Instant now() {
+        return instant;
+      }
+    };
+  }
+
+  private static AttestationEvidence createAwsEvidence(byte[] docBytes) {
+    return AwsAttestationEvidence.create(ByteString.copyFrom(docBytes));
   }
 }

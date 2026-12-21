@@ -70,6 +70,7 @@ public class SystemMetrics implements Metrics, com.google.mbs.domain.Metrics {
 
   private final PrometheusMeterRegistry registry;
   private final Counter[] authenticationCounter;
+  private final Counter[] stsAuthenticationCounter;
   private final Counter[] processingCounter;
   private final AtomicInteger[] mbsStatusValues;
   private final AtomicInteger[] mbsGenerationStatusValues;
@@ -84,6 +85,7 @@ public class SystemMetrics implements Metrics, com.google.mbs.domain.Metrics {
   private final Counter[] jwksCacheLookupCounter;
   private final Timer jwksFetchTimer;
   private final Timer oidcAuthenticationTimer;
+  private final Timer stsAuthenticationTimer;
   private final Timer[] subOperationTimers;
 
   @Inject
@@ -92,6 +94,8 @@ public class SystemMetrics implements Metrics, com.google.mbs.domain.Metrics {
     configureCertificateTagLimitFilters();
     this.authenticationCounter =
         createCounters(PREFIX + "authenticationStatus", "status", Status.class);
+    this.stsAuthenticationCounter =
+        createCounters(PREFIX + "stsAuthenticationStatus", "status", Status.class);
     this.processingCounter =
         createCounters(PREFIX + "processingStatus", "status", ProcessingStatus.class);
     this.mbsStatusValues = createGauges(PREFIX + "mbsStatus", "status", MbsEvent.class);
@@ -116,7 +120,11 @@ public class SystemMetrics implements Metrics, com.google.mbs.domain.Metrics {
             .register(registry);
     this.oidcAuthenticationTimer =
         Timer.builder(PREFIX + "oidc_authentication_time")
-            .description("Time spent performing OIDC JWT authentication in JwtInterceptor")
+            .description("Time spent performing OIDC JWT authentication in AuthInterceptor")
+            .register(registry);
+    this.stsAuthenticationTimer =
+        Timer.builder(PREFIX + "sts_authentication_time")
+            .description("Time spent performing AWS STS authentication")
             .register(registry);
     this.subOperationTimers =
         createTimers(PREFIX + "issuance_operation_time", "operation", IssuanceSubOperation.class);
@@ -127,6 +135,11 @@ public class SystemMetrics implements Metrics, com.google.mbs.domain.Metrics {
     if (status != null) {
       authenticationCounter[status.ordinal()].increment();
     }
+  }
+
+  @Override
+  public void incrementStsAuthenticationCounter(Status status) {
+    stsAuthenticationCounter[status.ordinal()].increment();
   }
 
   @Override
@@ -265,6 +278,11 @@ public class SystemMetrics implements Metrics, com.google.mbs.domain.Metrics {
     if (duration != null) {
       oidcAuthenticationTimer.record(duration);
     }
+  }
+
+  @Override
+  public void recordStsAuthenticationTime(Duration duration) {
+    stsAuthenticationTimer.record(duration);
   }
 
   @Override

@@ -42,7 +42,25 @@ message Policy {
 message ReferenceValues {
   oneof values {
     oak.attestation.v1.ReferenceValues oak_reference_values = 1;
+    AwsReferenceValues aws_reference_values = 2;
   }
+}
+
+// Reference values for callers attested with an AWS Nitro Enclave attestation
+// document (`AwsAttestationEvidence`). All fields are required and fail closed
+// when empty.
+message AwsReferenceValues {
+  // 96-character lowercase hex SHA-384 PCR0 (enclave image) measurements
+  // accepted for this caller.
+  repeated string allowed_pcr0_hex = 1;
+  // AWS account ID that must match both the sealed
+  // `AwsAttestationUserData.account_id` and the AWS STS caller identity,
+  // e.g. "123456789012".
+  string expected_account_id = 2;
+  // AWS regions in which the enclave may run; the sealed
+  // `AwsAttestationUserData.region` must be in this list,
+  // e.g. ["us-east-1", "us-west-1"].
+  repeated string allowed_regions = 3;
 }
 
 // key = OID e.g.: "2.5.4.3" -> "Root CA"

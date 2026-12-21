@@ -16,6 +16,7 @@
 
 package com.google.tca.adapters;
 
+import static com.google.tca.domain.policy.ReferenceValuesType.AWS;
 import static com.google.tca.domain.policy.ReferenceValuesType.OAK;
 
 import com.google.common.flogger.FluentLogger;
@@ -140,6 +141,7 @@ public class PolicyV2Mapper {
     ByteString raw =
         switch (proto.getValuesCase()) {
           case OAK_REFERENCE_VALUES -> proto.getOakReferenceValues().toByteString();
+          case AWS_REFERENCE_VALUES -> proto.getAwsReferenceValues().toByteString();
           default ->
               throw new IllegalArgumentException(
                   "Unsupported or missing reference values type: " + proto);
@@ -152,6 +154,7 @@ public class PolicyV2Mapper {
       com.google.tca.policy.v2.ReferenceValues.ValuesCase proto) {
     return switch (proto) {
       case OAK_REFERENCE_VALUES -> OAK;
+      case AWS_REFERENCE_VALUES -> AWS;
       default ->
           throw new IllegalArgumentException(
               "Unsupported or missing reference values type: " + proto);

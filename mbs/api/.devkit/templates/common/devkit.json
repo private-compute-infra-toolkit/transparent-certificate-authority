@@ -1,10 +1,10 @@
 {
   "docker": {
     "registry": {
-      "host": "us-docker.pkg.dev",
-      "project": "kiwi-air-force-remote-build",
-      "repository": "privacysandbox",
-      "namespace": "demo"
+        "host": "",
+        "project": "",
+        "repository": "",
+        "namespace": "demo"
     },
     "images": {
       "build-env": {

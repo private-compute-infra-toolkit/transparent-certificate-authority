@@ -1,1 +1,1 @@
-f1eef2d630ae964dff84c1cd2e37c8a2e9b253bb049500c5832008073f602168  ./bazel-bin/build_defs/aws/enclave/test/test_image_app_layer.tar
+07f64eb467bb0424ff3f43a1f3ea51d9d9ecf468aff788d260442512999b9080  ./bazel-bin/build_defs/aws/enclave/test/test_image_app_layer.tar

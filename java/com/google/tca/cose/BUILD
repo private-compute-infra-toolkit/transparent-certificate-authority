@@ -1,4 +1,3 @@
-#!/bin/bash
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,10 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-set -o errexit
-set -o nounset
+load("@rules_java//java:defs.bzl", "java_library")
 
-DEVKIT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
-readonly DEVKIT
+package(default_visibility = ["//visibility:public"])
 
-exec "${DEVKIT}/../google_internal/devkit/jetski" "$@"
+java_library(
+    name = "cose",
+    srcs = [
+        "AttestationPayload.java",
+        "CoseSign1.java",
+    ],
+    deps = [
+        "@maven//:com_fasterxml_jackson_core_jackson_core",
+        "@maven//:com_fasterxml_jackson_dataformat_jackson_dataformat_cbor",
+    ],
+)

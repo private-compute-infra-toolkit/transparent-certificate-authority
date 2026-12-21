@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## 1.0.0 (2026-12-16)
+
+
+### Dependencies
+
+* **deps:** Upgrade Bazel to 9.3.3
+
+
+### Bug Fixes
+
+* **proxy:** Add Rust loopback DNS forwarder
+* **proxy:** Harden resolv.conf and curl test
+* **proxy:** Route loopback DNS TCP in preload
+* **proxy:** Synchronize Freelist and fix BasicBuffer bugs
+* **proxy:** Wire DNS forwarder into proxify
+
+## 0.9.0 (2026-09-14)
+
+
+### Dependencies
+
+* **deps:** Update DevKit to release-3.11.0
+
 ## 0.8.0 (2026-08-07)
 
 

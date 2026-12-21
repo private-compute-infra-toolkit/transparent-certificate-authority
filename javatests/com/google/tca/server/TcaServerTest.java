@@ -27,6 +27,8 @@ import com.google.mbs.domain.TrustPackage;
 import com.google.mbs.domain.TrustPackageProvider;
 import com.linecorp.armeria.client.WebClient;
 import com.linecorp.armeria.common.AggregatedHttpResponse;
+import com.linecorp.armeria.common.HttpHeaderNames;
+import com.linecorp.armeria.common.HttpHeaders;
 import com.linecorp.armeria.common.HttpStatus;
 import io.grpc.ServerServiceDefinition;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
@@ -45,7 +47,7 @@ public class TcaServerTest {
 
   private TransparentCertificateAuthorityGrpcHandler service;
   private TrustedCertificateAuthorityGrpcHandler legacyService;
-  private JwtInterceptor jwtInterceptor;
+  private AuthInterceptor authInterceptor;
   private PrometheusMeterRegistry meterRegistry;
   private TrustPackageProvider certificateProvider;
   private SelfSignedBundle mockBundle;
@@ -60,7 +62,7 @@ public class TcaServerTest {
     when(legacyService.bindService())
         .thenReturn(ServerServiceDefinition.builder("legacy.service").build());
 
-    jwtInterceptor = mock(JwtInterceptor.class);
+    authInterceptor = mock(AuthInterceptor.class);
     meterRegistry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
     certificateProvider = mock(TrustPackageProvider.class);
     mockBundle =
@@ -85,7 +87,7 @@ public class TcaServerTest {
 
     tcaServer =
         new TcaServer(
-            0, service, legacyService, jwtInterceptor, meterRegistry, certificateProvider);
+            0, service, legacyService, authInterceptor, meterRegistry, certificateProvider);
     tcaServer.start().join();
 
     assertThat(tcaServer.isHealthy()).isTrue();
@@ -102,7 +104,7 @@ public class TcaServerTest {
 
     tcaServer =
         new TcaServer(
-            0, service, legacyService, jwtInterceptor, meterRegistry, certificateProvider);
+            0, service, legacyService, authInterceptor, meterRegistry, certificateProvider);
     tcaServer.start().join();
 
     assertThat(tcaServer.isHealthy()).isFalse();
@@ -121,7 +123,7 @@ public class TcaServerTest {
 
     tcaServer =
         new TcaServer(
-            0, service, legacyService, jwtInterceptor, meterRegistry, certificateProvider);
+            0, service, legacyService, authInterceptor, meterRegistry, certificateProvider);
     tcaServer.start().join();
 
     assertThat(tcaServer.isHealthy()).isFalse();
@@ -139,7 +141,7 @@ public class TcaServerTest {
 
     tcaServer =
         new TcaServer(
-            0, service, legacyService, jwtInterceptor, meterRegistry, certificateProvider);
+            0, service, legacyService, authInterceptor, meterRegistry, certificateProvider);
     tcaServer.start().join();
     tcaServer.stop().join();
 
@@ -150,10 +152,31 @@ public class TcaServerTest {
   public void server_configuresIdleTimeoutGreaterThanAlbIdleTimeout() {
     tcaServer =
         new TcaServer(
-            0, service, legacyService, jwtInterceptor, meterRegistry, certificateProvider);
+            0, service, legacyService, authInterceptor, meterRegistry, certificateProvider);
 
     // Verify Armeria idle timeout is configured to 65 seconds (65000 ms) to exceed ALB's 60s idle
     // timeout.
     assertThat(tcaServer.getServer().config().idleTimeoutMillis()).isEqualTo(65000L);
+  }
+
+  @Test
+  public void sanitizeRequestHeaders_redactsAuthorizationAndPreservesOtherHeaders() {
+    HttpHeaders input =
+        HttpHeaders.builder()
+            .add(HttpHeaderNames.AUTHORIZATION, "AWS-STS-GetCallerIdentity secret-proof")
+            .add("x-request-id", "req-123")
+            .build();
+
+    HttpHeaders sanitized = TcaServer.sanitizeRequestHeaders(input);
+
+    assertThat(sanitized.get(HttpHeaderNames.AUTHORIZATION)).isEqualTo("[REDACTED]");
+    assertThat(sanitized.get("x-request-id")).isEqualTo("req-123");
+  }
+
+  @Test
+  public void sanitizeRequestHeaders_withoutAuthorization_returnsUnchangedHeaders() {
+    HttpHeaders input = HttpHeaders.of("x-request-id", "req-123");
+
+    assertThat(TcaServer.sanitizeRequestHeaders(input)).isSameInstanceAs(input);
   }
 }

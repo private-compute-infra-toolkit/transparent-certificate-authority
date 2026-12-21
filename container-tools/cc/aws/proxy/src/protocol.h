@@ -15,7 +15,10 @@
  */
 #pragma once
 
+#include <netinet/in.h>
 #include <netinet/ip.h>
+#include <stdint.h>
+#include <sys/socket.h>
 
 #include <linux/vm_sockets.h>
 
@@ -23,6 +26,10 @@ static constexpr char kParentCidEnv[] = "PROXY_PARENT_CID";
 static constexpr char kParentPortEnv[] = "PROXY_PARENT_PORT";
 static constexpr unsigned int kDefaultParentCid = 3;
 static constexpr unsigned int kDefaultParentPort = 8888;
+
+static constexpr uint16_t kDefaultDnsPort = 53;
+// AWS VPC Route 53 resolver reachable from the parent EC2 host.
+static constexpr char kAwsVpcDnsResolverIp[] = "169.254.169.253";
 
 static constexpr char kSocketVendorUdsPath[] = "/tmp/socket_vendor.sock";
 
@@ -39,3 +46,10 @@ sockaddr_vm GetProxyVsockAddr();
 // Get value from environment and convert to unsigned int. val is overwritten if
 // everything succeeds, otherwise untouched.
 void EnvGetVal(const char* env_name, unsigned int& val);
+
+// Returns true when the address targets a local loopback or unspecified
+// address on DNS port 53.
+bool IsLocalDnsForwarderAddr(const sockaddr* addr, socklen_t addrlen);
+
+// Populates an IPv4 address for the AWS VPC DNS resolver on port 53.
+bool MakeAwsDnsAddr(sockaddr_in* out_addr);

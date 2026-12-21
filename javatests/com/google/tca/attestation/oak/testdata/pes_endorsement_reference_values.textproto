@@ -151,6 +151,9 @@ oak_containers {
             raw: "\011\012\013\014\015\016\017\020"
           }
         }
+        tsa {
+          skip {}
+        }
       }
     }
     configuration {

@@ -3,7 +3,7 @@ module(
     version = "0.1.0",
 )
 
-bazel_dep(name = "bazel_skylib", version = "1.7.1")
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
 bazel_dep(name = "grpc-java", version = "1.71.0", repo_name = "io_grpc_grpc_java")
 bazel_dep(name = "grpc-proto", version = "0.0.0-20240627-ec30f58", repo_name = "io_grpc_grpc_proto")
 bazel_dep(name = "protobuf", version = "33.6", repo_name = "com_google_protobuf")
@@ -13,7 +13,7 @@ bazel_dep(name = "rules_pkg", version = "1.0.1")
 bazel_dep(name = "rules_cc", version = "0.0.17")
 bazel_dep(name = "rules_go", version = "0.52.0", repo_name = "io_bazel_rules_go")
 bazel_dep(name = "rules_rust", version = "0.65.0")
-bazel_dep(name = "rules_oci", version = "1.8.0")
+bazel_dep(name = "rules_oci", version = "2.2.7")
 bazel_dep(name = "rules_proto_grpc_python", version = "5.8.0")
 bazel_dep(name = "rules_python", version = "1.1.0")
 bazel_dep(name = "googleapis", version = "0.0.0-20251211-05f65958")
@@ -23,11 +23,6 @@ bazel_dep(name = "rules_rust_prost", version = "0.68.0")
 single_version_override(
     module_name = "rules_cc",
     version = "0.1.1",
-)
-
-single_version_override(
-    module_name = "rules_oci",
-    version = "1.8.0",
 )
 
 single_version_override(
@@ -58,11 +53,6 @@ single_version_override(
 single_version_override(
     module_name = "grpc",
     version = "1.69.0",
-)
-
-single_version_override(
-    module_name = "bazel_skylib",
-    version = "1.7.1",
 )
 
 single_version_override(
@@ -167,6 +157,8 @@ AWS_SDK_VERSION = "2.59.13"
 
 BOUNCY_CASTLE_VERSION = "1.87"
 
+JACKSON_VERSION = "2.21.9"
+
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
 maven.artifact(
     testonly = True,
@@ -241,8 +233,11 @@ maven.install(
         "io.grpc:grpc-protobuf:1.71.0",
         "io.grpc:grpc-services:1.71.0",
         "com.google.api.grpc:proto-google-common-protos:2.37.0",
-        "com.fasterxml.jackson.dataformat:jackson-dataformat-cbor:2.17.1",
-        "com.augustcellars.cose:cose-java:1.1.0",
+        "com.fasterxml.jackson.core:jackson-core:" + JACKSON_VERSION,
+        "com.fasterxml.jackson.core:jackson-databind:" + JACKSON_VERSION,
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-cbor:" + JACKSON_VERSION,
+        "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:" + JACKSON_VERSION,
+        "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:" + JACKSON_VERSION,
         "jakarta.annotation:jakarta.annotation-api:3.0.0",
         "commons-io:commons-io:2.18.0",
         "com.google.inject.extensions:guice-testlib:7.0.0",

@@ -98,6 +98,7 @@ public class TransparentCaServiceTest {
   @Before
   public void setUp() throws Exception {
     MockitoAnnotations.initMocks(this);
+    when(mockEndorsementMetadataProvider.getValidity(any())).thenReturn(createValidity());
     when(mockMetrics.startIssuanceTimer())
         .thenAnswer(
             invocation ->
@@ -758,5 +759,80 @@ public class TransparentCaServiceTest {
         Set.of(mockCrossCert1, mockCrossCert2),
         Set.copyOf(signedCerts.subList(1, signedCerts.size() - 1)));
     assertEquals(mockRootCertificate, signedCerts.get(signedCerts.size() - 1));
+  }
+
+  @Test
+  public void issueCertificate_awsEvidence_skipsEndorsementAndUsesSinglePolicy() throws Exception {
+    KeyPair keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+    byte[] csrBytes = createTestCsr(keyPair).getEncoded();
+    CertificateIssuanceRequest request = createValidRequest(csrBytes);
+    Policy awsPolicy =
+        Policy.builder()
+            .setPublisherId("pcit-release@pcit.goog")
+            .setWorkloadId("krs")
+            .setOperatorDomain("pcit.goog")
+            .setOperatorRole("123456789012")
+            .setReferenceValuesList(
+                List.of(new ReferenceValues(ReferenceValuesType.AWS, ByteString.EMPTY)))
+            .setCertificateAttributes(
+                new X509CertificateAttributes(
+                    Duration.ofHours(2),
+                    new X509Extensions(Optional.empty(), Optional.empty()),
+                    new X500NameAttributes(Map.of("2.5.4.3", "krs"))))
+            .build();
+
+    when(mockkAttestationEvidence.getReferenceValuesType()).thenReturn(ReferenceValuesType.AWS);
+    when(mockKeyDecoder.decodeRawPublicKey(any())).thenReturn(keyPair.getPublic());
+    when(mockPolicyProvider.getSolePolicy(any())).thenReturn(Optional.of(awsPolicy));
+    when(mockVerifierProvider.getVerifier(any(AttestationEvidence.class)))
+        .thenReturn(Optional.of(mockAttestationVerifier));
+    when(mockAttestationVerifier.verify(
+            any(AttestationEvidence.class), any(PublicKey.class), any(ReferenceValues.class)))
+        .thenReturn(true);
+    when(mockTimeProvider.now()).thenReturn(testTime);
+    when(mockCertificateModifiersCreator.create(any(), any())).thenReturn(List.of());
+    when(mockCertificateSigner.signCsr(
+            aryEq(csrBytes),
+            eq(mockRootCertificate),
+            eq(mockPrivateKey),
+            eq(testTime.minus(TransparentCaService.CLOCK_SKEW_TOLERANCE)),
+            eq(testTime.plus(Duration.ofHours(2))),
+            any(),
+            eq(new X500Principal("CN=krs"))))
+        .thenReturn(mockChildCertificate);
+
+    List<X509Certificate> signedCerts =
+        transparentCaService.issueCertificate(
+            request, createIdentityWithBinding(keyPair.getPublic()));
+
+    assertEquals(List.of(mockChildCertificate, mockRootCertificate), signedCerts);
+    verify(mockEndorsementMetadataProvider, never()).getAnnotations(any());
+    verify(mockEndorsementMetadataProvider, never()).getValidity(any());
+    verify(mockPolicyProvider, never()).getPolicy(any(), any(), any());
+    verify(mockPolicyProvider).getSolePolicy(any());
+  }
+
+  @Test
+  public void issueCertificate_awsEvidence_missingSinglePolicy_throwsIllegalArgumentException()
+      throws Exception {
+    KeyPair keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+    byte[] csrBytes = createTestCsr(keyPair).getEncoded();
+    CertificateIssuanceRequest request = createValidRequest(csrBytes);
+
+    when(mockkAttestationEvidence.getReferenceValuesType()).thenReturn(ReferenceValuesType.AWS);
+    when(mockKeyDecoder.decodeRawPublicKey(any())).thenReturn(keyPair.getPublic());
+    when(mockPolicyProvider.getSolePolicy(any())).thenReturn(Optional.empty());
+
+    IllegalArgumentException thrown =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                transparentCaService.issueCertificate(
+                    request, createIdentityWithBinding(keyPair.getPublic())));
+
+    assertEquals(
+        "No single policy supports requested AWS caller: {clientId = issuer/subject}",
+        thrown.getMessage());
+    verify(mockMetrics).incrementProcessingCounter(ProcessingStatus.MISSING_POLICY);
   }
 }

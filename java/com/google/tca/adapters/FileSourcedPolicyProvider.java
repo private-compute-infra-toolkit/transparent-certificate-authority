@@ -65,6 +65,43 @@ public class FileSourcedPolicyProvider implements PolicyProvider {
   @Override
   public Optional<Policy> getPolicy(
       CallerIdentity identity, String publisherId, String workloadId) {
+    Optional<Policies> domainPoliciesOpt = loadPolicies(identity);
+    if (domainPoliciesOpt.isEmpty()) {
+      return Optional.empty();
+    }
+    Policies domainPolicies = domainPoliciesOpt.get();
+    String clientId = identity.getClientId();
+
+    String key = publisherId + "/" + workloadId;
+    Policy policy = domainPolicies.get(key);
+
+    if (null == policy) {
+      logger.atWarning().log(
+          "Policy file for clientId = %s exists, but does not contain records for key = %s",
+          clientId, key);
+      return Optional.empty();
+    }
+    return Optional.of(policy);
+  }
+
+  @Override
+  public Optional<Policy> getSolePolicy(CallerIdentity identity) {
+    Optional<Policies> domainPoliciesOpt = loadPolicies(identity);
+    if (domainPoliciesOpt.isEmpty()) {
+      return Optional.empty();
+    }
+    Policies domainPolicies = domainPoliciesOpt.get();
+    int policyCount = domainPolicies.policiesMap().size();
+    if (policyCount != 1) {
+      logger.atWarning().log(
+          "Expected exactly 1 policy for clientId = %s, found %d",
+          identity.getClientId(), policyCount);
+      return Optional.empty();
+    }
+    return Optional.of(domainPolicies.policiesMap().values().iterator().next());
+  }
+
+  private Optional<Policies> loadPolicies(CallerIdentity identity) {
     String clientId = identity.getClientId();
     Optional<ByteString> rawFileOpt;
     try {
@@ -107,17 +144,7 @@ public class FileSourcedPolicyProvider implements PolicyProvider {
     }
 
     metrics.allowMetricsForClientId(clientId);
-
-    String key = publisherId + "/" + workloadId;
-    Policy policy = domainPolicies.get(key);
-
-    if (null == policy) {
-      logger.atWarning().log(
-          "Policy file for clientId = %s exists, but does not contain records for key = %s",
-          clientId, key);
-      return Optional.empty();
-    }
-    return Optional.of(policy);
+    return Optional.of(domainPolicies);
   }
 
   private static Policies parsePolicies(String clientId, String rawFileContent) {

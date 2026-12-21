@@ -14,6 +14,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -88,11 +89,15 @@ sh_test(
         "$(location //cc/aws/proxy/src:proxy)",
         "$(location //cc/aws/proxy/src:proxy_preload)",
         "$(location //cc/aws/proxy/src:proxify)",
+        "$(location //cc/aws/proxy/src:socket_vendor)",
+        "$(location //rust/aws/dns_forwarder)",
     ],
     data = [
         "//cc/aws/proxy/src:proxify",
         "//cc/aws/proxy/src:proxy",
         "//cc/aws/proxy/src:proxy_preload",
+        "//cc/aws/proxy/src:socket_vendor",
+        "//rust/aws/dns_forwarder",
     ],
     tags = ["manual"],
 )

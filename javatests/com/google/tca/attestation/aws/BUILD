@@ -20,24 +20,28 @@ java_library(
     name = "tests",
     srcs = [
         "AwsAttestationVerifierTest.java",
+        "AwsNitroGoldenFixtureTest.java",
     ],
     resources = [
+        ":golden_nitro_fixture",
         ":sample_attestation",
     ],
     deps = [
         "//java/com/google/tca/adapters",
         "//java/com/google/tca/attestation/aws",
         "//java/com/google/tca/attestation/common",
+        "//java/com/google/tca/cose",
         "//java/com/google/tca/domain",
         "//java/com/google/tca/domain/attestation",
         "//java/com/google/tca/domain/policy",
+        "//java/com/google/tca/proto:tca_policy_java_proto",
+        "//java/com/google/tca/proto:transparent_certificate_authority_java_proto",
         "@com_google_protobuf//java/core",
-        "@maven//:com_augustcellars_cose_cose_java",
-        "@maven//:com_fasterxml_jackson_dataformat_jackson_dataformat_cbor",
         "@maven//:com_google_guava_guava",
         "@maven//:com_google_truth_truth",
-        "@maven//:com_upokecenter_cbor",
         "@maven//:junit_junit",
+        "@maven//:org_bouncycastle_bcpkix_jdk18on",
+        "@maven//:org_bouncycastle_bcprov_jdk18on",
     ],
 )
 
@@ -48,6 +52,24 @@ java_test(
     runtime_deps = [
         ":tests",
         "@maven//:com_google_flogger_flogger_system_backend",
+    ],
+)
+
+java_test(
+    name = "AwsNitroGoldenFixtureTest",
+    size = "small",
+    test_class = "com.google.tca.attestation.aws.AwsNitroGoldenFixtureTest",
+    runtime_deps = [
+        ":tests",
+        "@maven//:com_google_flogger_flogger_system_backend",
+    ],
+)
+
+filegroup(
+    name = "golden_nitro_fixture",
+    srcs = [
+        "resources/golden_attestation_doc.cbor",
+        "resources/golden_csr.der",
     ],
 )
 

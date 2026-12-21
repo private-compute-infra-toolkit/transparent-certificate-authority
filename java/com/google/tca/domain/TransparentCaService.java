@@ -73,6 +73,8 @@ public class TransparentCaService {
    */
   public static final Duration CLOCK_SKEW_TOLERANCE = Duration.ofMinutes(5);
 
+  private record ResolvedPolicy(Policy policy, Optional<Validity> endorsementValidity) {}
+
   private final TrustPackageProvider trustPackageProvider;
   private final AttestationVerifierProvider verifierProvider;
   private final CertificateSigner certificateSigner;
@@ -144,24 +146,9 @@ public class TransparentCaService {
     }
 
     AttestationEvidence evidence = request.getAttestationEvidence();
-    EndorsementAnnotations annotations =
-        endorsementMetadataProvider.getAnnotations(evidence.getRawBinaryEndorsement());
-    Validity validity = endorsementMetadataProvider.getValidity(evidence.getRawBinaryEndorsement());
-    timer.recordSubOperationAndResetTimer(ENDORSEMENT_METADATA_PARSING);
-
-    Optional<Policy> policyOpt =
-        policyProvider.getPolicy(
-            callerIdentity, annotations.publisherId(), annotations.workloadId());
-    if (policyOpt.isEmpty()) {
-      metrics.incrementProcessingCounter(MISSING_POLICY);
-      throw new IllegalArgumentException(
-          String.format(
-              "No policy supports requested workload: {clientId = %s, publisherId = %s,"
-                  + " workloadId = %s}",
-              callerIdentity.getClientId(), annotations.publisherId(), annotations.workloadId()));
-    }
-    Policy policy = policyOpt.get();
-    timer.recordSubOperationAndResetTimer(POLICY_RESOLUTION);
+    ResolvedPolicy resolvedPolicy = resolvePolicy(evidence, callerIdentity, timer);
+    Policy policy = resolvedPolicy.policy();
+    Optional<Validity> endorsementValidity = resolvedPolicy.endorsementValidity();
 
     Optional<AttestationVerifier> verifierOpt = verifierProvider.getVerifier(evidence);
     if (verifierOpt.isEmpty()) {
@@ -188,8 +175,11 @@ public class TransparentCaService {
     // the backdate never extends the certificate lifetime beyond the policy maximum.
     Instant now = timeProvider.now();
     Instant expiration = now.plus(policy.certificateAttributes().maxCertificateValidity());
-    Instant certificateValidityEnd = min(expiration, validity.notAfter());
-    Instant certificateValidityStart = max(now.minus(CLOCK_SKEW_TOLERANCE), validity.notBefore());
+    Instant certificateValidityEnd =
+        endorsementValidity.map(v -> min(expiration, v.notAfter())).orElse(expiration);
+    Instant backdatedStart = now.minus(CLOCK_SKEW_TOLERANCE);
+    Instant certificateValidityStart =
+        endorsementValidity.map(v -> max(backdatedStart, v.notBefore())).orElse(backdatedStart);
 
     if (certificateValidityStart.isAfter(certificateValidityEnd)) {
       metrics.incrementProcessingCounter(INCORRECT_CERTIFICATE_VALIDITY);
@@ -222,6 +212,51 @@ public class TransparentCaService {
         .addAll(trustPackage.crossSignedCertificates())
         .add(rootCertificate)
         .build();
+  }
+
+  private ResolvedPolicy resolvePolicy(
+      AttestationEvidence evidence, CallerIdentity callerIdentity, Metrics.IssuanceTimer timer) {
+    return switch (evidence.getReferenceValuesType()) {
+      case AWS -> resolveAwsPolicy(callerIdentity, timer);
+      case OAK, GCP -> resolveEndorsedPolicy(evidence, callerIdentity, timer);
+    };
+  }
+
+  private ResolvedPolicy resolveAwsPolicy(
+      CallerIdentity callerIdentity, Metrics.IssuanceTimer timer) {
+    Optional<Policy> policyOpt = policyProvider.getSolePolicy(callerIdentity);
+    if (policyOpt.isEmpty()) {
+      metrics.incrementProcessingCounter(MISSING_POLICY);
+      throw new IllegalArgumentException(
+          String.format(
+              "No single policy supports requested AWS caller: {clientId = %s}",
+              callerIdentity.getClientId()));
+    }
+    timer.recordSubOperationAndResetTimer(POLICY_RESOLUTION);
+    return new ResolvedPolicy(policyOpt.get(), Optional.empty());
+  }
+
+  private ResolvedPolicy resolveEndorsedPolicy(
+      AttestationEvidence evidence, CallerIdentity callerIdentity, Metrics.IssuanceTimer timer) {
+    EndorsementAnnotations annotations =
+        endorsementMetadataProvider.getAnnotations(evidence.getRawBinaryEndorsement());
+    Validity endorsementValidity =
+        endorsementMetadataProvider.getValidity(evidence.getRawBinaryEndorsement());
+    timer.recordSubOperationAndResetTimer(ENDORSEMENT_METADATA_PARSING);
+
+    Optional<Policy> policyOpt =
+        policyProvider.getPolicy(
+            callerIdentity, annotations.publisherId(), annotations.workloadId());
+    if (policyOpt.isEmpty()) {
+      metrics.incrementProcessingCounter(MISSING_POLICY);
+      throw new IllegalArgumentException(
+          String.format(
+              "No policy supports requested workload: {clientId = %s, publisherId = %s,"
+                  + " workloadId = %s}",
+              callerIdentity.getClientId(), annotations.publisherId(), annotations.workloadId()));
+    }
+    timer.recordSubOperationAndResetTimer(POLICY_RESOLUTION);
+    return new ResolvedPolicy(policyOpt.get(), Optional.of(endorsementValidity));
   }
 
   private X500Principal createSubjectPrincipal(X500NameAttributes subject) throws IOException {

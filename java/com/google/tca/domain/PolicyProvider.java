@@ -21,4 +21,10 @@ import java.util.Optional;
 
 public interface PolicyProvider {
   Optional<Policy> getPolicy(CallerIdentity identity, String publisherId, String workloadId);
+
+  /**
+   * Loads the caller's policy file and returns its sole policy entry. Returns {@link
+   * Optional#empty()} if the file is missing, unparsable, or does not contain exactly one policy.
+   */
+  Optional<Policy> getSolePolicy(CallerIdentity identity);
 }

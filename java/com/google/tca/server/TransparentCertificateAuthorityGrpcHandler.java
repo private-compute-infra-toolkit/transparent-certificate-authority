@@ -53,13 +53,15 @@ public class TransparentCertificateAuthorityGrpcHandler
   @Override
   public void issueCertificate(
       IssueCertificateRequest request, StreamObserver<IssueCertificateResponse> responseObserver) {
-    String issuer = JwtInterceptor.ISSUER_CONTEXT_KEY.get();
-    String subject = JwtInterceptor.SUBJECT_CONTEXT_KEY.get();
-    Set<String> audiences = JwtInterceptor.AUDIENCE_CONTEXT_KEY.get();
+    String issuer = AuthInterceptor.ISSUER_CONTEXT_KEY.get();
+    String subject = AuthInterceptor.SUBJECT_CONTEXT_KEY.get();
+    Set<String> audiences = AuthInterceptor.AUDIENCE_CONTEXT_KEY.get();
 
     if (issuer == null || subject == null || audiences == null) {
       responseObserver.onError(
-          Status.UNAUTHENTICATED.withDescription("Missing JWT token").asRuntimeException());
+          Status.UNAUTHENTICATED
+              .withDescription("Missing authentication credentials")
+              .asRuntimeException());
       return;
     }
 

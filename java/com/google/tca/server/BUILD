@@ -43,12 +43,13 @@ java_library(
 java_library(
     name = "server",
     srcs = [
+        "AuthInterceptor.java",
         "AwsResourceNames.java",
         "AwsResourceNamesProvider.java",
+        "AwsStsEndpoint.java",
         "CertificateValidityReporter.java",
         "ImdsClient.java",
         "JwtAuth.java",
-        "JwtInterceptor.java",
         "KmsModeModule.java",
         "TcaServer.java",
         "TransparentCaModule.java",
@@ -64,6 +65,7 @@ java_library(
         "//java/com/google/tca/adapters/certsigning",
         "//java/com/google/tca/adapters/endorsement",
         "//java/com/google/tca/adapters/oidc",
+        "//java/com/google/tca/adapters/sts",
         "//java/com/google/tca/attestation/aws",
         "//java/com/google/tca/attestation/common",
         "//java/com/google/tca/attestation/gcp",

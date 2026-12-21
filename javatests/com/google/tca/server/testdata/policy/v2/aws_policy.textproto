@@ -1,0 +1,37 @@
+# proto-file: api/google/tca/policy/v2/tca_policy.proto
+# proto-message: google.tca.policy.v2.Policies
+#
+issuer: "{issuer_to_replace}"
+subject: "{subject_to_replace}"
+policies {
+  key: "pcit-release-bot@pcit.goog/krs"
+  value {
+    publisher_id: "pcit-release-bot@pcit.goog"
+    workload_id: "krs"
+    operator_domain: "pcit.goog"
+    operator_role: "{account_id_to_replace}"
+    certificate_attributes {
+      max_certificate_validity {
+        seconds: 3600
+      }
+      x509_extensions {
+        basic_constraints {
+          leaf_certificate {}
+        }
+      }
+      certificate_subject {
+        attributes {
+          key: "2.5.4.3"
+          value: "krs"
+        }
+      }
+    }
+    reference_values {
+      aws_reference_values {
+        allowed_pcr0_hex: "{pcr0_to_replace}"
+        expected_account_id: "{account_id_to_replace}"
+        allowed_regions: "{region_to_replace}"
+      }
+    }
+  }
+}

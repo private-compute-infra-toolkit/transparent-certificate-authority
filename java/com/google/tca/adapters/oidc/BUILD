@@ -24,9 +24,12 @@ java_library(
         "OidcDiscoveryFetcher.java",
         "OidcJwksKeyFetcher.java",
         "OidcJwksKeyLocator.java",
+        "OidcJwtAuthenticator.java",
     ],
     runtime_deps = [
         "@maven//:com_google_flogger_flogger_system_backend",
+        "@maven//:io_jsonwebtoken_jjwt_impl",
+        "@maven//:io_jsonwebtoken_jjwt_jackson",
     ],
     deps = [
         "//java/com/google/tca/domain",

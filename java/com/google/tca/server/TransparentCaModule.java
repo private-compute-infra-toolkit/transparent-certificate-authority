@@ -41,12 +41,15 @@ import com.google.tca.adapters.oidc.OidcAudienceBindingValidator;
 import com.google.tca.adapters.oidc.OidcDiscoveryFetcher;
 import com.google.tca.adapters.oidc.OidcJwksKeyFetcher;
 import com.google.tca.adapters.oidc.OidcJwksKeyLocator;
+import com.google.tca.adapters.oidc.OidcJwtAuthenticator;
+import com.google.tca.adapters.sts.AwsStsAuthenticator;
 import com.google.tca.attestation.aws.AwsAttestationVerifier;
 import com.google.tca.attestation.gcp.GcpAttestation;
 import com.google.tca.attestation.gcp.GcpAttestationVerifier;
 import com.google.tca.attestation.oak.OakAttestation;
 import com.google.tca.attestation.oak.OakAttestationVerifier;
 import com.google.tca.domain.AudienceBindingValidator;
+import com.google.tca.domain.Authenticator;
 import com.google.tca.domain.CertificateModifiersCreator;
 import com.google.tca.domain.CertificateSigner;
 import com.google.tca.domain.EndorsementMetadataProvider;
@@ -66,8 +69,9 @@ import io.micrometer.core.instrument.config.MeterFilter;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import jakarta.inject.Singleton;
+import java.net.URI;
 import java.net.http.HttpClient;
-import java.security.Key;
+import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Map;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -100,6 +104,49 @@ public class TransparentCaModule extends AbstractModule {
 
   @Provides
   @Singleton
+  @AwsStsEndpoint
+  URI provideAwsStsEndpoint(AwsInstanceMetadata metadata) {
+    return URI.create("https://sts." + metadata.region() + ".amazonaws.com/");
+  }
+
+  @Provides
+  @Singleton
+  OidcJwtAuthenticator provideOidcJwtAuthenticator(
+      @JwtAuth Locator<java.security.Key> keyLocator, Metrics metrics) {
+    return new OidcJwtAuthenticator(keyLocator, metrics);
+  }
+
+  @Provides
+  @Singleton
+  AwsStsAuthenticator provideAwsStsAuthenticator(
+      AwsInstanceMetadata metadata,
+      @AwsStsEndpoint URI stsEndpoint,
+      TimeProvider timeProvider,
+      Metrics metrics) {
+    HttpClient stsHttpClient =
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(Duration.ofSeconds(3))
+            .build();
+    return new AwsStsAuthenticator(
+        metadata,
+        stsHttpClient,
+        stsEndpoint,
+        timeProvider,
+        metrics,
+        AwsStsAuthenticator.DEFAULT_MAX_CONCURRENT_REQUESTS);
+  }
+
+  @Provides
+  Map<String, Authenticator> provideAuthenticators(
+      OidcJwtAuthenticator oidcJwtAuthenticator, AwsStsAuthenticator awsStsAuthenticator) {
+    return ImmutableMap.of(
+        OidcJwtAuthenticator.AUTH_SCHEME, oidcJwtAuthenticator,
+        AwsStsAuthenticator.AUTH_SCHEME, awsStsAuthenticator);
+  }
+
+  @Provides
+  @Singleton
   public FileFetcher provideFileFetcher(
       S3Client s3Client, @PolicyBucket String bucket, InstantSource instantSource) {
     return new CachedFileFetcher(new S3FileFetcher(s3Client, bucket), instantSource);
@@ -120,7 +167,7 @@ public class TransparentCaModule extends AbstractModule {
   @Provides
   @Singleton
   @JwtAuth
-  Locator<Key> provideJwtKeyLocator(@JwtAuth OidcJwksKeyFetcher jwksKeyFetcher) {
+  Locator<java.security.Key> provideJwtKeyLocator(@JwtAuth OidcJwksKeyFetcher jwksKeyFetcher) {
     return new OidcJwksKeyLocator(jwksKeyFetcher, "RS256");
   }
 

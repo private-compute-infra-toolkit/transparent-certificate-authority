@@ -97,6 +97,22 @@ java_library(
     ],
 )
 
+java_library(
+    name = "AwsGoldenRequest",
+    srcs = [
+        "AwsGoldenRequest.java",
+    ],
+    resources = [
+        "//javatests/com/google/tca/attestation/aws:golden_nitro_fixture",
+    ],
+    deps = [
+        "//java/com/google/tca/cose",
+        "//java/com/google/tca/proto:transparent_certificate_authority_java_proto",
+        "@maven//:com_google_guava_guava",
+        "@maven//:com_google_protobuf_protobuf_java",
+    ],
+)
+
 java_test(
     name = "CertificateIssuanceIntegrationTest",
     size = "medium",
@@ -204,6 +220,53 @@ java_test(
 )
 
 java_test(
+    name = "AwsFullIntegrationTest",
+    size = "medium",
+    srcs = [
+        "AwsFullIntegrationTest.java",
+    ],
+    data = [
+        "testdata/policy/v2/aws_policy.textproto",
+    ],
+    deps = [
+        ":AwsGoldenRequest",
+        "//java/com/google/tca/adapters",
+        "//java/com/google/tca/adapters/sts",
+        "//java/com/google/tca/domain",
+        "//java/com/google/tca/domain/metric",
+        "//java/com/google/tca/proto:transparent_certificate_authority_java_grpc",
+        "//java/com/google/tca/proto:transparent_certificate_authority_java_proto",
+        "//java/com/google/tca/server",
+        "//java/com/google/tca/server:metadata",
+        "@com_google_protobuf//java/core",
+        "@com_google_protobuf//java/util",
+        "@io_grpc_grpc_java//api",
+        "@io_grpc_grpc_java//netty",
+        "@io_grpc_grpc_java//stub",
+        "@io_grpc_grpc_java//testing",
+        "@maven//:com_fasterxml_jackson_core_jackson_databind",
+        "@maven//:com_google_guava_guava",
+        "@maven//:com_google_inject_guice",
+        "@maven//:com_google_truth_truth",
+        "@maven//:com_linecorp_armeria_armeria",
+        "@maven//:com_squareup_okhttp3_mockwebserver",
+        "@maven//:io_jsonwebtoken_jjwt_api",
+        "@maven//:io_micrometer_micrometer_registry_prometheus",
+        "@maven//:junit_junit",
+        "@maven//:org_bouncycastle_bcpkix_jdk18on",
+        "@maven//:org_bouncycastle_bcprov_jdk18on",
+        "@maven//:org_testcontainers_localstack",
+        "@maven//:org_testcontainers_testcontainers",
+        "@maven//:software_amazon_awssdk_auth",
+        "@maven//:software_amazon_awssdk_regions",
+        "@maven//:software_amazon_awssdk_s3",
+        "@maven//:software_amazon_awssdk_sdk_core",
+        "@pcit_mbs//java/com/google/mbs/adapters",
+        "@pcit_mbs//java/com/google/mbs/domain",
+    ],
+)
+
+java_test(
     name = "KmsModeModuleTest",
     size = "small",
     srcs = [
@@ -223,6 +286,28 @@ java_test(
         "@pcit_mbs//java/com/google/mbs",
         "@pcit_mbs//java/com/google/mbs/adapters",
         "@pcit_mbs//java/com/google/mbs/domain",
+    ],
+)
+
+java_test(
+    name = "AuthInterceptorTest",
+    size = "small",
+    srcs = ["AuthInterceptorTest.java"],
+    deps = [
+        ":RequestUtils",
+        "//java/com/google/tca/adapters/oidc",
+        "//java/com/google/tca/adapters/sts",
+        "//java/com/google/tca/domain",
+        "//java/com/google/tca/domain/metric",
+        "//java/com/google/tca/server",
+        "//java/com/google/tca/server:metadata",
+        "@io_grpc_grpc_java//api",
+        "@maven//:com_fasterxml_jackson_core_jackson_databind",
+        "@maven//:com_google_truth_truth",
+        "@maven//:com_squareup_okhttp3_mockwebserver",
+        "@maven//:io_jsonwebtoken_jjwt_api",
+        "@maven//:junit_junit",
+        "@maven//:org_mockito_mockito_core",
     ],
 )
 

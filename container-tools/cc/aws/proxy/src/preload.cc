@@ -195,10 +195,20 @@ EXPORT int epoll_ctl(int epfd, int op, int fd, struct epoll_event* event) {
       (sock_domain != AF_INET && sock_domain != AF_INET6)) {
     return libc_epoll_ctl(epfd, op, fd, event);
   }
-  // If we reach here, we have a TCP socket trying to be added into a epoll
-  // instance. Convert the socket into VSOCK and resume to epoll_ctl.
+  // Keep already connecting, connected, or listening sockets in-enclave rather
+  // than replacing them with an unconnected vsock descriptor.
+  tcp_info info{};
+  socklen_t info_len = sizeof(info);
+  if (libc_getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &info_len) == 0 &&
+      info.tcpi_state != TCP_CLOSE) {
+    return libc_epoll_ctl(epfd, op, fd, event);
+  }
+  // If we reach here, we have an unconnected TCP socket trying to be added into
+  // an epoll instance. Convert the socket into VSOCK and resume epoll_ctl.
   int fl = ConvertToVsock(fd);
-  fcntl(fd, F_SETFL, fl);
+  if (fl >= 0) {
+    fcntl(fd, F_SETFL, fl);
+  }
   return libc_epoll_ctl(epfd, op, fd, event);
 }
 
@@ -228,8 +238,24 @@ EXPORT int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen) {
   if (sock_type != SOCK_STREAM ||
       (sock_domain != AF_INET && sock_domain != AF_INET6 &&
        sock_domain != AF_VSOCK) ||
-      (addr->sa_family != AF_INET && addr->sa_family != AF_INET6)) {
+      addr == nullptr || addrlen < sizeof(sa_family_t) ||
+      (addr->sa_family != AF_INET && addr->sa_family != AF_INET6) ||
+      (addr->sa_family == AF_INET && addrlen < sizeof(sockaddr_in)) ||
+      (addr->sa_family == AF_INET6 && addrlen < sizeof(sockaddr_in6))) {
     return libc_connect(sockfd, addr, addrlen);
+  }
+  // Let TCP DNS queries reach the in-enclave loopback forwarder directly.
+  // If epoll registration already converted the socket to vsock, route it to
+  // the AWS VPC resolver instead of the host's loopback port 53.
+  const sockaddr* target_addr = addr;
+  sockaddr_in vpc_dns_addr{};
+  if (IsLocalDnsForwarderAddr(addr, addrlen)) {
+    if (sock_domain != AF_VSOCK) {
+      return libc_connect(sockfd, addr, addrlen);
+    }
+    if (MakeAwsDnsAddr(&vpc_dns_addr)) {
+      target_addr = reinterpret_cast<const sockaddr*>(&vpc_dns_addr);
+    }
   }
   int fl = 0;
   if (sock_domain == AF_VSOCK) {
@@ -254,7 +280,7 @@ EXPORT int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen) {
   // frequent, short non-blocking connections. However, without a blocking call
   // here we'd have to hijack select/poll/epoll all together as well, which is
   // far more complicated. They may be added later if needed.
-  ret = socks5_client_connect(sockfd, addr);
+  ret = socks5_client_connect(sockfd, target_addr);
   // Apply file modes again.
   fcntl(sockfd, F_SETFL, fl);
   return ret;

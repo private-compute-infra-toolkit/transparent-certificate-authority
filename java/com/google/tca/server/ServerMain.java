@@ -53,7 +53,7 @@ public class ServerMain {
         injector.getInstance(TransparentCertificateAuthorityGrpcHandler.class);
     TrustedCertificateAuthorityGrpcHandler legacyService =
         injector.getInstance(TrustedCertificateAuthorityGrpcHandler.class);
-    JwtInterceptor jwtInterceptor = injector.getInstance(JwtInterceptor.class);
+    AuthInterceptor authInterceptor = injector.getInstance(AuthInterceptor.class);
     PrometheusMeterRegistry meterRegistry = injector.getInstance(PrometheusMeterRegistry.class);
     CertificateValidityReporter validityReporter =
         injector.getInstance(CertificateValidityReporter.class);
@@ -67,7 +67,7 @@ public class ServerMain {
     int port = 50051;
     TcaServer tcaServer =
         new TcaServer(
-            port, service, legacyService, jwtInterceptor, meterRegistry, trustPackageProvider);
+            port, service, legacyService, authInterceptor, meterRegistry, trustPackageProvider);
 
     tcaServer.start().join();
 

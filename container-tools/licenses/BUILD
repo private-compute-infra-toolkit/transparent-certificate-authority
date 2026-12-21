@@ -24,6 +24,7 @@ pkg_files(
         exclude = [
             "BUILD",
         ],
+        allow_empty = True,
     ),
     prefix = "licenses",
 )

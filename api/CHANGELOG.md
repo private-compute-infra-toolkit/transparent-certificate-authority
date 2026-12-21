@@ -2,6 +2,40 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## 0.14.0 (2026-12-10)
+
+
+### Features
+
+* **tca:** Add AwsAttestationUserData proto
+* **tca:** Add AwsReferenceValues to policy v2
+
+## 0.13.0 (2026-12-07)
+
+
+### Features
+
+* **krs:** Add SecretStoreService API to pcit/api
+
+
+### Documentation
+
+* **krs:** Document AAD and expiration validation
+
+## 0.12.0 (2026-12-03)
+
+
+### Features
+
+* **krs:** Add expiration_time to ReleasePolicy
+
+## 0.11.0 (2026-10-26)
+
+
+### Features
+
+* **krs:** add Key Recovery Service v1 proto API
+
 ## 0.10.0 (2026-10-07)
 
 

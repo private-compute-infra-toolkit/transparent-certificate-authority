@@ -17,10 +17,14 @@
 #ifndef FREELIST_H_
 #define FREELIST_H_
 
-#include <atomic>
+#include <cstddef>
+#include <mutex>
+#include <new>
+#include <type_traits>
 
 namespace google::scp::proxy {
-// A simple unbounded freelist. Requires T to contain a "next" pointer.
+// A simple synchronized unbounded freelist. Requires T to contain a "next"
+// pointer.
 template <typename T>
 class Freelist {
  public:
@@ -33,28 +37,31 @@ class Freelist {
   // Get a new object from the freelist. If none available, BlockType::Alloc()
   // is called to allocate new block.
   BlockType* New() {
-    BlockType* old_head = head_.load();
-    if (old_head == nullptr) {
+    BlockType* ret = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (head_ != nullptr) {
+        ret = head_;
+        head_ = head_->next;
+        --size_;
+      }
+    }
+    if (ret == nullptr) {
       return BlockType::Alloc();
     }
-    while (!head_.compare_exchange_weak(old_head, old_head->next,
-                                        std::memory_order_release,
-                                        std::memory_order_relaxed)) {}
-
-    BlockType* ret = old_head;
-    size_--;
     // Do initialization before returning.
     return new (ret) BlockType();
   }
 
   // Dispose a block. The block is given back to the freelist.
   void Delete(BlockType* block) {
-    BlockType* new_head = block;
-    new_head->next = head_.load();
-    while (!head_.compare_exchange_weak(new_head->next, new_head,
-                                        std::memory_order_release,
-                                        std::memory_order_relaxed)) {}
-    size_++;
+    if (block == nullptr) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(mu_);
+    block->next = head_;
+    head_ = block;
+    ++size_;
   }
 
   // Dispose a whole block chain. The blocks are given back to the freelist.
@@ -67,19 +74,25 @@ class Freelist {
     for (; tail->next != nullptr; tail = tail->next) {
       ++count;
     }
+    std::lock_guard<std::mutex> lock(mu_);
     tail->next = head_;
-    BlockType* new_head = head;
-    while (!head_.compare_exchange_weak(tail->next, new_head,
-                                        std::memory_order_release,
-                                        std::memory_order_relaxed)) {}
-    size_.fetch_add(count);
+    head_ = head;
+    size_ += count;
   }
 
   // Clear all the blocks saved.
   void Clear() {
-    while (head_.load() != nullptr) {
-      BlockType* ptr = New();
-      BlockType::Dealloc(ptr);
+    BlockType* head = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      head = head_;
+      head_ = nullptr;
+      size_ = 0;
+    }
+    while (head != nullptr) {
+      BlockType* next = head->next;
+      BlockType::Dealloc(head);
+      head = next;
     }
   }
 
@@ -91,11 +104,15 @@ class Freelist {
     }
   }
 
-  size_t Size() const { return size_.load(); }
+  size_t Size() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return size_;
+  }
 
  private:
-  std::atomic<BlockType*> head_;
-  std::atomic<size_t> size_;
+  mutable std::mutex mu_;
+  BlockType* head_;
+  size_t size_;
 };  // Freelist
 }  // namespace google::scp::proxy
 

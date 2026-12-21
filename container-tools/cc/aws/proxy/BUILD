@@ -31,6 +31,7 @@ pkg_tar(
         "//cc/aws/proxy/src:proxy",
         "//cc/aws/proxy/src:proxy_preload",
         "//cc/aws/proxy/src:socket_vendor",
+        "//rust/aws/dns_forwarder",
     ],
     mode = "0755",
     ownername = "root.root",

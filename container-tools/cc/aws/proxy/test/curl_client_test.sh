@@ -21,21 +21,39 @@ set -euo pipefail
 proxy_path=$1
 preload_path=$2
 proxify_path=$3
+socket_vendor_path=$4
+dns_forwarder_path=$5
 
-if [[ ! -x $proxy_path ]]; then
-  echo "Proxy: ${proxy_path} is not accessible"
-  exit 1
-fi
+for bin in "$proxy_path" "$proxify_path" "$socket_vendor_path" "$dns_forwarder_path"; do
+  if [[ ! -x $bin ]]; then
+    echo "Executable ${bin} is not accessible"
+    exit 1
+  fi
+done
 
 if [[ ! -f $preload_path ]]; then
   echo "Preload lib: ${preload_path} is not accessible"
   exit 1
 fi
 
+staging_dir=$(mktemp -d)
+proxy_pid=""
+cleanup() {
+  if [[ -n $proxy_pid ]]; then
+    kill "$proxy_pid" 2>/dev/null || true
+  fi
+  rm -rf "$staging_dir"
+}
+trap cleanup EXIT
+
+# Stage proxify and its sibling binaries in one directory because proxify
+# resolves /proc/self/exe (which dereferences symlinks) to locate them.
+cp "$proxify_path" "$preload_path" "$socket_vendor_path" "$dns_forwarder_path" "$staging_dir/"
+
 export PROXY_PARENT_PORT=8888
 
 # Run the proxy, get pid.
-$proxy_path -p $PROXY_PARENT_PORT &
+"$proxy_path" -p "$PROXY_PARENT_PORT" &
 proxy_pid=$!
 sleep 1
 
@@ -47,13 +65,13 @@ export PROXY_PARENT_CID=1
 google_com_len=$(LD_PRELOAD="$preload_path" curl -s https://www.google.com | wc -c)
 if [[ $google_com_len -lt 4096 ]]; then
   echo "Preload lib: google.com returned less than 4KiB"
-  kill $proxy_pid
   exit 1
 fi
 
-# Test proxify
-google_com_len=$($proxify_path curl -s https://www.google.com | wc -c)
-kill $proxy_pid
+# Test proxify (write curl output to a file so background daemons started by
+# proxify do not keep a command-substitution pipe open).
+"$staging_dir/proxify" curl -s -o "$staging_dir/proxify_out" https://www.google.com
+google_com_len=$(wc -c < "$staging_dir/proxify_out")
 if [[ $google_com_len -lt 4096 ]]; then
   echo "Proxify: google.com returned less than 4KiB"
   exit 1

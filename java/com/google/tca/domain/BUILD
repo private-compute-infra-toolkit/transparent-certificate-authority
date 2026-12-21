@@ -27,6 +27,8 @@ java_library(
     srcs = [
         "AudienceBindingValidator.java",
         "AudienceValidationException.java",
+        "AuthenticationException.java",
+        "Authenticator.java",
         "CallerIdentity.java",
         "CertificateIssuanceRequest.java",
         "CertificateModifier.java",

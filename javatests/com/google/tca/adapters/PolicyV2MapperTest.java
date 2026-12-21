@@ -279,6 +279,52 @@ public class PolicyV2MapperTest {
       assertThat(domainPolicy.certificateAttributes().extensions().basicConstraints()).isPresent();
       assertThat(domainPolicy.certificateAttributes().extensions().nameConstraints()).isEmpty();
     }
+
+    @Test
+    public void toDomain_awsReferenceValues_mapsCorrectly() {
+      com.google.tca.policy.v2.AwsReferenceValues awsRef =
+          com.google.tca.policy.v2.AwsReferenceValues.newBuilder()
+              .addAllowedPcr0Hex("a".repeat(96))
+              .setExpectedAccountId("123456789012")
+              .addAllowedRegions("us-east-1")
+              .build();
+      com.google.tca.policy.v2.ReferenceValues referenceValuesProto =
+          com.google.tca.policy.v2.ReferenceValues.newBuilder()
+              .setAwsReferenceValues(awsRef)
+              .build();
+
+      com.google.tca.policy.v2.Policy policyProto =
+          com.google.tca.policy.v2.Policy.newBuilder()
+              .setPublisherId("pub@pcit.goog")
+              .setWorkloadId("krs")
+              .setOperatorDomain("pcit.goog")
+              .setOperatorRole("123456789012")
+              .addReferenceValues(referenceValuesProto)
+              .setCertificateAttributes(
+                  com.google.tca.policy.v2.X509CertificateAttributes.newBuilder()
+                      .setMaxCertificateValidity(
+                          com.google.protobuf.Duration.newBuilder().setSeconds(86400).build())
+                      .setX509Extensions(
+                          com.google.tca.policy.v2.X509Extensions.newBuilder()
+                              .setBasicConstraints(
+                                  com.google.tca.policy.v2.BasicConstraints.newBuilder()
+                                      .setLeafCertificate(
+                                          com.google.tca.policy.v2.LeafCertificate
+                                              .getDefaultInstance())))
+                      .setCertificateSubject(
+                          com.google.tca.policy.v2.X500NameAttributes.newBuilder()
+                              .putAttributes("2.5.4.3", "krs")
+                              .build())
+                      .build())
+              .build();
+
+      Policy domainPolicy = PolicyV2Mapper.toDomain(policyProto);
+
+      assertThat(domainPolicy.referenceValuesList()).hasSize(1);
+      assertThat(domainPolicy.referenceValuesList().get(0).type())
+          .isEqualTo(ReferenceValuesType.AWS);
+      assertThat(domainPolicy.referenceValuesList().get(0).raw()).isEqualTo(awsRef.toByteString());
+    }
   }
 
   @RunWith(JUnit4.class)

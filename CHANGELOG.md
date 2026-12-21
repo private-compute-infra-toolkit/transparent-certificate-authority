@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## 0.17.0 (2026-12-21)
+
+
+### Features
+
+* **auth:** add server-side AWS STS GetCallerIdentity authenticator
+* **aws:** enforce AwsReferenceValues in verifier and service
+* **cose:** parse digest, timestamp, user_data and add Nitro test
+* **policy:** add AwsReferenceValues and sole-policy lookup
+* **server:** add multi-scheme strategy dispatch to AuthInterceptor
+
+
+### Dependencies
+
+* **deps:** Replace cose-java with Jackson CBOR
+
 ## 0.16.0 (2026-12-08)
 
 

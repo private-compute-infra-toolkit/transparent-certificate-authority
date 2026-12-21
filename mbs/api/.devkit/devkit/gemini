@@ -49,17 +49,6 @@ if [[ "${SHOW_HELP}" == true ]]; then
   echo ""
 fi
 
-# copybara:strip_begin
-unset GEMINI_API_KEY
-
-if [[ "${NATIVE_RUN}" == true ]]; then
-  readonly GOOGLE_GEMINI_CLI_TOOLS="/google/bin/releases/gemini-cli/tools"
-  if [[ -d "${GOOGLE_GEMINI_CLI_TOOLS}" ]]; then
-    PATH="${GOOGLE_GEMINI_CLI_TOOLS}:${PATH}"
-  fi
-fi
-# copybara:strip_end
-
 if [[ "${NATIVE_RUN}" == true ]]; then
   "${GEMINI_CLI}" "${GEMINI_ARGS[@]}" "${FORWARDED_ARGS[@]}"
 else

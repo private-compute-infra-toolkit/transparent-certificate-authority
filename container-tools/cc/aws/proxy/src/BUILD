@@ -35,7 +35,8 @@ cc_library(
     ],
     deps = [
         "//cc/aws:include_dir",
-        "@boost//:asio",
+        "@boost.asio//:boost.asio",
+        "@boost.bind//:boost.bind",
         "@com_google_googletest//:gtest_main",
     ],
 )

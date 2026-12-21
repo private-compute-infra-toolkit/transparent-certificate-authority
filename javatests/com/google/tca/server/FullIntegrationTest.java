@@ -232,14 +232,14 @@ public class FullIntegrationTest {
         injector.getInstance(TransparentCertificateAuthorityGrpcHandler.class);
     TrustedCertificateAuthorityGrpcHandler legacyService =
         injector.getInstance(TrustedCertificateAuthorityGrpcHandler.class);
-    JwtInterceptor jwtInterceptor = injector.getInstance(JwtInterceptor.class);
+    AuthInterceptor authInterceptor = injector.getInstance(AuthInterceptor.class);
     PrometheusMeterRegistry meterRegistry = injector.getInstance(PrometheusMeterRegistry.class);
 
     TrustPackageProvider certProvider = injector.getInstance(TrustPackageProvider.class);
 
     tcaServer =
         new TcaServer(
-            ANY_PORT, service, legacyService, jwtInterceptor, meterRegistry, certProvider);
+            ANY_PORT, service, legacyService, authInterceptor, meterRegistry, certProvider);
     tcaServer.start().join();
 
     httpClient = WebClient.of("http://127.0.0.1:" + tcaServer.port());

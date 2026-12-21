@@ -257,9 +257,12 @@ class BasicBuffer {
     data_size_ -= size;
     peeked_ = false;
     // We may have pruned the end block when we drain full blocks. If so,
-    // set it to head.
+    // set it to head, and clear the tail if the block list became empty.
     if (data_size_ == 0) {
       end_ = head_;
+      if (head_ == nullptr) {
+        tail_ = nullptr;
+      }
     }
     // Trivial optimization: if we drained everything and there is no
     // outstanding reserve, then just reset the head block.
@@ -334,7 +337,8 @@ class BasicBuffer {
     size_t NumBuffersToReserve(size_t buffer_size) {
       size_t num_blocks = 0;
       // Any remaining space at the end_ block will be the first buffer.
-      if (buf_.end_ != nullptr && buf_.end_->SpaceLen() == 0) {
+      if (buf_.end_ != nullptr && buf_.end_->SpaceLen() > 0 &&
+          buffer_size > 0) {
         num_blocks += 1;
         buffer_size -= buf_.end_->SpaceLen() < buffer_size
                            ? buf_.end_->SpaceLen()

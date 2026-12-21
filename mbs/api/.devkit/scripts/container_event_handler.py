@@ -24,17 +24,6 @@ import socket
 from datetime import datetime, timezone
 from threading import Event, Thread
 
-# copybara:strip_begin
-import sys
-from pathlib import Path
-
-# Add metrics directory to sys.path for importing emit.py
-metrics_dir = Path(__file__).resolve().parent.parent / "google_internal/tools/metrics"
-sys.path.append(str(metrics_dir))
-from emit import emit_metric  # noqa: E402
-
-# copybara:strip_end
-
 
 class SocketCancelEvent:
     """
@@ -56,28 +45,6 @@ class SocketCancelEvent:
             self._socket.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-
-
-# copybara:strip_begin
-def emit_latency_metric(start_time: str, end_time: str) -> None:
-    """Emits the latency metric using the provided start and end times."""
-    try:
-        emit_metric(
-            metric_name="/corp/private_compute_infra_toolkit/devkit/latency",
-            user_args={
-                "start_time": start_time,
-                "end_time": end_time,
-            },
-            user_fields={
-                "command": os.environ.get("METRICS_DEVKIT_COMMAND", "unknown"),
-                "project_id": os.environ.get("METRICS_PROJECT_ID", "unknown"),
-            },
-        )
-    except Exception as e:
-        logging.warning("Failed to emit metrics: %s", e)
-
-
-# copybara:strip_end
 
 
 def handle_entrypoint_end_time_ms(value: str) -> None:
@@ -103,10 +70,6 @@ def handle_entrypoint_end_time_ms(value: str) -> None:
                 logging.info(
                     "Calculated latency until entrypoint end: %d ms", latency_ms
                 )
-
-                # copybara:strip_begin
-                emit_latency_metric(start_time_env, value)
-                # copybara:strip_end
 
             except ValueError:
                 logging.warning(
